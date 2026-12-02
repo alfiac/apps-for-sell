@@ -1,0 +1,11 @@
+{
+  "name": "kulak-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Input belanja/kulak: foto -> OCR offline -> koreksi -> mapping ke tabel pembelian & stok (toko A/B)",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/",
+    "start": "npx --yes serve -l 5173 ."
+  }
+}
