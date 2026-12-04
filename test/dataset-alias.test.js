@@ -160,3 +160,67 @@ test('diffItems: ganti nama produk dengan teks nota sama tampil sebagai "ubah"',
   assert.equal(d[0].sebelum.nama, 'KOPI KPL API');
   assert.equal(d[0].sesudah.nama, 'Kopi Kapal Api');
 });
+
+// ---------- parser format nota sungguhan ----------
+import { parseLine as pl, parseQtyLine } from '../core.js';
+
+test('parser: satuan, tanda @, Rp, dan subtotal di akhir', () => {
+  const ok = (s, nama, qty, harga) => {
+    const r = pl(s);
+    assert.equal(r.error, null, s);
+    assert.deepEqual([r.nama, r.qty, r.harga], [nama, qty, harga], s);
+  };
+  ok('GULA PASIR 2 KG x 14.000', 'GULA PASIR', 2, 14000);
+  ok('INDOMIE GORENG 5 PCS @ 3.500', 'INDOMIE GORENG', 5, 3500);
+  ok('Minyak Bimoli 2 x Rp 38.500', 'Minyak Bimoli', 2, 38500);
+  ok('INDOMIE 5 x 3.500 17.500', 'INDOMIE', 5, 3500);
+  ok('INDOMIE 5 x 3.500 = 17.500', 'INDOMIE', 5, 3500);
+  ok('AQUA 600ML 24 3.000 72.000', 'AQUA 600ML', 24, 3000);
+  ok('Beras 1,5 kg x 13.000', 'Beras', 1.5, 13000);
+  // subtotal tidak cocok -> error, tapi qty dan harga tetap terbaca
+  const bad = pl('INDOMIE 5 x 3.500 18.500');
+  assert.match(bad.error, /subtotal/);
+  assert.equal(bad.qty, 5);
+  // tiga angka tanpa x yang tidak cocok -> tidak ditebak
+  assert.notEqual(pl('Indomie 5 3500 99999').error, null);
+});
+
+test('parseQtyLine: baris tanpa nama', () => {
+  assert.deepEqual(parseQtyLine('5 x 3.500 17.500'), { qty: 5, harga: 3500, subtotal: 17500 });
+  assert.deepEqual(parseQtyLine('2 KG @ 14.000'), { qty: 2, harga: 14000, subtotal: null });
+  assert.equal(parseQtyLine('TOTAL 45.000'), null);
+  assert.equal(parseQtyLine('Indomie 5 x 3500'), null);
+});
+
+test('rowsFromLines: format dua baris dan peringatan subtotal', () => {
+  const rows = rowsFromLines([
+    'MINIMARKET BERKAH',
+    'INDOMIE GORENG',
+    '  5 PCS x 3.500     17.500',
+    'KOPI KPL API',
+    '10 x 1.500 15.000',
+    'TEH BOTOL 12 x 4.000 48.000',
+    'SABUN LIFEBUOY 3 x 5.500 15.500',
+    'TOTAL 96.000',
+  ]);
+  assert.deepEqual(rows.map((r) => [r.nama, r.qty, r.harga, !!r.peringatan]), [
+    ['INDOMIE GORENG', '5', '3500', false],
+    ['KOPI KPL API', '10', '1500', false],
+    ['TEH BOTOL', '12', '4000', false],
+    ['SABUN LIFEBUOY', '3', '5500', true],
+  ]);
+});
+
+test('subtotal: qty bulat harus persis; saran harga dari subtotal ÷ qty', () => {
+  assert.match(pl('KRPK UDNG 5 x 9.509 47.500').error, /subtotal/, 'selisih 45 rupiah tertangkap');
+  assert.equal(pl('Beras 1,5 x 13.333 20.000').error, null, 'qty pecahan boleh pembulatan');
+  const rows = rowsFromLines(['KRPK UDNG 5 x 9.509 47.500', 'GULA PSR 1KG 10 x 17.000 176.000']);
+  assert.equal(rows[0].saranHarga, '9500');
+  assert.equal(rows[1].saranHarga, '17600');
+  assert.ok(rows[0].peringatan);
+});
+
+test('rowsFromLines: baris alamat salah baca OCR tidak dianggap barang', () => {
+  const rows = rowsFromLines(['TOKO SUMBER REJEKI', '31. Raya Cibubur 21', '05/12/2026 14:32', 'Beras Pandan Wangi 5 KG @ 15.500', 'Gula 1 kg 15000']);
+  assert.deepEqual(rows.map((r) => r.nama), ['Beras Pandan Wangi', 'Gula 1 kg 15000']);
+});

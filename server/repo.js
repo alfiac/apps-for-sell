@@ -12,9 +12,14 @@ WITH it AS (
   SELECT x.nama, x.key, x.qty, x.harga, x.urut, COALESCE(x.teks, x.nama) AS teks, COALESCE(x.teks_key, x.key) AS teks_key
   FROM jsonb_to_recordset($8::jsonb) AS x(nama text, key text, qty numeric, harga numeric, urut int, teks text, teks_key text)
 ),
+sup AS (
+  INSERT INTO supplier (nama, key) SELECT $3, $12 WHERE $12 <> ''
+  ON CONFLICT (key) DO UPDATE SET nama = EXCLUDED.nama
+  RETURNING id
+),
 p AS (
-  INSERT INTO pembelian (client_id, tanggal, supplier, toko_kode, total, foto_url, raw_text, total_nota, ocr, ocr_gt)
-  VALUES ($1, $2::date, $3, $4, $5, $6, $7, $9, $10::jsonb, $11::jsonb)
+  INSERT INTO pembelian (client_id, tanggal, supplier, toko_kode, total, foto_url, raw_text, total_nota, ocr, ocr_gt, supplier_id)
+  VALUES ($1, $2::date, $3, $4, $5, $6, $7, $9, $10::jsonb, $11::jsonb, (SELECT id FROM sup))
   ON CONFLICT (client_id) DO NOTHING
   RETURNING id
 ),
@@ -43,6 +48,13 @@ ins AS (
   ORDER BY it.urut
   RETURNING id
 ),
+mut AS (
+  INSERT INTO stok_mutasi (produk_id, toko_kode, delta, jenis, ref_id)
+  SELECT prod.id, $4, SUM(it.qty), 'pembelian', p.id
+  FROM it JOIN prod USING (key) CROSS JOIN p
+  GROUP BY prod.id, p.id
+  RETURNING id
+),
 al AS (
   INSERT INTO alias_produk (alias_key, produk_id)
   SELECT DISTINCT ON (it.teks_key) it.teks_key, prod.id
@@ -62,7 +74,7 @@ export async function savePembelian(q, v) {
   const items = v.items.map((it, urut) => ({ ...it, teks_key: it.teksKey ?? it.key, urut }));
   const rows = await q(SAVE_SQL, [
     v.clientId, v.tanggal, v.supplier, v.tokoSimpan, v.total, v.fotoUrl, v.rawText, JSON.stringify(items), v.totalNota ?? null,
-    v.ocr ? JSON.stringify(v.ocr) : null, v.ocrGt ? JSON.stringify(v.ocrGt) : null,
+    v.ocr ? JSON.stringify(v.ocr) : null, v.ocrGt ? JSON.stringify(v.ocrGt) : null, v.supplierKey ?? '',
   ]);
   const r = rows[0];
   if (r.pembelian_id == null) {
@@ -135,8 +147,21 @@ ins AS (
   ORDER BY it.urut
   RETURNING id
 ),
+sup AS (
+  INSERT INTO supplier (nama, key) SELECT $5, $11 WHERE $11 <> '' AND EXISTS (SELECT 1 FROM rv)
+  ON CONFLICT (key) DO UPDATE SET nama = EXCLUDED.nama
+  RETURNING id
+),
+mut AS (
+  INSERT INTO stok_mutasi (produk_id, toko_kode, delta, jenis, ref_id)
+  SELECT dl.produk_id, dl.toko, dl.d, 'edit', (SELECT id FROM cur)
+  FROM delta dl
+  WHERE dl.d <> 0 AND EXISTS (SELECT 1 FROM rv)
+  RETURNING id
+),
 upd AS (
-  UPDATE pembelian SET tanggal = $4::date, supplier = $5, toko_kode = $6, total = $7, total_nota = $10, diubah_pada = now()
+  UPDATE pembelian SET tanggal = $4::date, supplier = $5, toko_kode = $6, total = $7, total_nota = $10, diubah_pada = now(),
+    supplier_id = (SELECT id FROM sup)
   WHERE id IN (SELECT id FROM cur) AND EXISTS (SELECT 1 FROM rv)
   RETURNING id
 ),
@@ -163,7 +188,7 @@ export async function editPembelian(q, v) {
   };
   const rows = await q(EDIT_SQL, [
     v.pembelianId, v.clientId, v.alasan, v.tanggal, v.supplier, v.tokoSimpan, v.total,
-    JSON.stringify(items), JSON.stringify(sesudah), v.totalNota ?? null,
+    JSON.stringify(items), JSON.stringify(sesudah), v.totalNota ?? null, v.supplierKey ?? '',
   ]);
   const r = rows[0];
   if (r.pembelian_id == null) return { notFound: true };
@@ -194,6 +219,13 @@ target AS (
   ON CONFLICT (produk_id, toko_kode) DO UPDATE SET qty = EXCLUDED.qty, diubah_pada = now()
   RETURNING produk_id
 ),
+mut AS (
+  INSERT INTO stok_mutasi (produk_id, toko_kode, delta, jenis, ref_id)
+  SELECT prod.id, $4, $5 - op.qty_sebelum, 'opname', op.id
+  FROM prod CROSS JOIN op
+  WHERE $5 - op.qty_sebelum <> 0
+  RETURNING id
+),
 lain AS (
   INSERT INTO stok (produk_id, toko_kode, qty)
   SELECT prod.id, t.kode, 0 FROM prod CROSS JOIN toko t WHERE t.kode <> $4
@@ -213,12 +245,12 @@ export async function saveOpname(q, v) {
 // ---------- Baca ----------
 export async function getState(q, { limit = 200 } = {}) {
   const produk = await q(`
-    SELECT p.id, p.nama,
+    SELECT p.id, p.nama, p.aktif,
            COALESCE(MAX(s.qty) FILTER (WHERE s.toko_kode = 'A'), 0) AS stok_a,
            COALESCE(MAX(s.qty) FILTER (WHERE s.toko_kode = 'B'), 0) AS stok_b
     FROM produk p
     LEFT JOIN stok s ON s.produk_id = p.id
-    GROUP BY p.id, p.nama
+    GROUP BY p.id, p.nama, p.aktif
     ORDER BY p.nama
   `);
   const pembelian = await q(`
@@ -244,7 +276,8 @@ export async function getState(q, { limit = 200 } = {}) {
     SELECT a.alias_key, p.nama FROM alias_produk a JOIN produk p ON p.id = a.produk_id
     ORDER BY a.jumlah DESC LIMIT 2000
   `);
-  return { produk, pembelian, opname, alias };
+  const supplier = await q('SELECT nama FROM supplier ORDER BY nama LIMIT 1000');
+  return { produk, pembelian, opname, alias, supplier: supplier.map((s) => s.nama) };
 }
 
 // Riwayat edit satu pembelian, terbaru dulu.

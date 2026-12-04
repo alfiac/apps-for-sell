@@ -92,3 +92,60 @@ CREATE TABLE IF NOT EXISTS alias_produk (
   jumlah      int NOT NULL DEFAULT 1,
   diubah_pada timestamptz NOT NULL DEFAULT now()
 );
+
+-- ---------- v0.5: supplier, buku mutasi stok, arsip produk, log master ----------
+-- Supplier sebagai tabel sendiri (riwayat belanja per toko grosir, saran nama).
+CREATE TABLE IF NOT EXISTS supplier (
+  id          bigserial PRIMARY KEY,
+  nama        text NOT NULL,
+  key         text NOT NULL UNIQUE,
+  dibuat_pada timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE pembelian ADD COLUMN IF NOT EXISTS supplier_id bigint REFERENCES supplier(id);
+
+-- Isi supplier dari data lama (sekali, aman diulang).
+INSERT INTO supplier (nama, key)
+SELECT DISTINCT ON (k) nama, k FROM (
+  SELECT trim(supplier) AS nama, lower(regexp_replace(trim(supplier), '\s+', ' ', 'g')) AS k
+  FROM pembelian WHERE trim(supplier) <> ''
+) s
+ORDER BY k
+ON CONFLICT (key) DO NOTHING;
+UPDATE pembelian b SET supplier_id = s.id
+FROM supplier s
+WHERE b.supplier_id IS NULL AND trim(b.supplier) <> ''
+  AND s.key = lower(regexp_replace(trim(b.supplier), '\s+', ' ', 'g'));
+
+-- Produk bisa diarsipkan (disembunyikan dari daftar stok dan saran).
+ALTER TABLE produk ADD COLUMN IF NOT EXISTS aktif boolean NOT NULL DEFAULT true;
+
+-- Buku mutasi stok: setiap perubahan stok tercatat (pembelian, edit, opname, gabung).
+-- Jumlah delta per produk per toko = stok.qty.
+CREATE TABLE IF NOT EXISTS stok_mutasi (
+  id          bigserial PRIMARY KEY,
+  produk_id   bigint NOT NULL REFERENCES produk(id) ON DELETE CASCADE,
+  toko_kode   text NOT NULL REFERENCES toko(kode),
+  delta       numeric(14,3) NOT NULL,
+  jenis       text NOT NULL CHECK (jenis IN ('saldo_awal', 'pembelian', 'edit', 'opname')),
+  ref_id      bigint,
+  dibuat_pada timestamptz NOT NULL DEFAULT now()
+);
+-- Saldo awal dari stok yang sudah ada, hanya bila buku mutasi masih kosong.
+INSERT INTO stok_mutasi (produk_id, toko_kode, delta, jenis)
+SELECT produk_id, toko_kode, qty, 'saldo_awal' FROM stok
+WHERE qty <> 0 AND NOT EXISTS (SELECT 1 FROM stok_mutasi);
+
+-- Jejak tindakan di menu master (gabung produk, arsip).
+CREATE TABLE IF NOT EXISTS master_log (
+  id          bigserial PRIMARY KEY,
+  aksi        text NOT NULL,
+  detail      jsonb NOT NULL DEFAULT '{}'::jsonb,
+  dibuat_pada timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS pembelian_supplier_idx      ON pembelian (supplier_id);
+CREATE INDEX IF NOT EXISTS pembelian_item_produk_idx   ON pembelian_item (produk_id);
+CREATE INDEX IF NOT EXISTS stok_mutasi_produk_idx      ON stok_mutasi (produk_id, dibuat_pada DESC);
+CREATE INDEX IF NOT EXISTS stok_mutasi_waktu_idx       ON stok_mutasi (dibuat_pada DESC);
+CREATE INDEX IF NOT EXISTS alias_produk_produk_idx     ON alias_produk (produk_id);
+CREATE INDEX IF NOT EXISTS stok_opname_produk_idx      ON stok_opname (produk_id);

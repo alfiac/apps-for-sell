@@ -7,6 +7,7 @@ import {
 } from './core.js';
 import { fotoPut, fotoGet, fotoDel, prepareImage } from './idb.js';
 import { syncNow } from './sync.js';
+import { initMaster, openMaster } from './master-ui.js';
 
 const STORAGE_KEY = 'kulak-db-v1';
 const TOKEN_KEY = 'kulak-token';
@@ -53,13 +54,60 @@ const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toStri
 const authHeaders = () => (getToken() ? { 'x-app-token': getToken() } : {});
 
 // ---------- navigasi tab ----------
+let currentTab = 'input';
 function showTab(name) {
+  currentTab = name;
   document.querySelectorAll('.tab').forEach((s) => s.classList.toggle('active', s.id === 'tab-' + name));
-  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.menu-item[data-go]').forEach((b) => b.classList.toggle('current', b.dataset.go === name));
   if (name === 'data') renderData();
   if (name === 'nota') renderEditor();
+  if (name === 'master') openMaster();
+  window.scrollTo({ top: 0 });
 }
-document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+// ---------- menu mengambang ----------
+const menu = $('menu');
+$('fab').addEventListener('click', () => (menu.open ? menu.close() : menu.showModal()));
+document.querySelectorAll('dialog').forEach((d) => {
+  d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-close]')) d.close(); }); // klik di luar = tutup
+});
+menu.addEventListener('click', (e) => {
+  const item = e.target.closest('.menu-item');
+  if (!item) return;
+  menu.close();
+  if (item.dataset.go) showTab(item.dataset.go);
+  else if (item.dataset.act === 'contoh') openContoh();
+  else if (item.dataset.act === 'pasang') pasang();
+});
+
+// ---------- contoh nota (foto simulasi untuk mencoba OCR) ----------
+async function openContoh() {
+  const dlg = $('contoh');
+  const list = $('contoh-list');
+  dlg.showModal();
+  if (list.childElementCount) return;
+  try {
+    const items = await (await fetch('/samples/index.json')).json();
+    list.innerHTML = items.map((s) => `
+      <button class="contoh-item" data-src="/samples/${esc(s.file)}">
+        <img src="/samples/${esc(s.file)}" alt="" loading="lazy" />
+        <strong>${esc(s.judul)}</strong><small>${esc(s.ket)}</small>
+      </button>`).join('');
+  } catch {
+    list.innerHTML = '<p class="muted">Contoh nota tidak bisa dimuat (offline?).</p>';
+  }
+}
+$('contoh-list').addEventListener('click', async (e) => {
+  const btn = e.target.closest('.contoh-item');
+  if (!btn) return;
+  $('contoh').close();
+  showTab('input');
+  const blob = await (await fetch(btn.dataset.src)).blob();
+  const dt = new DataTransfer();
+  dt.items.add(new File([blob], btn.dataset.src.split('/').pop(), { type: blob.type || 'image/jpeg' }));
+  $('foto').files = dt.files;
+  $('foto').dispatchEvent(new Event('change'));
+});
 
 // ---------- 1. FOTO + OCR + koreksi per baris ----------
 async function resetFoto() {
@@ -93,6 +141,9 @@ $('foto').addEventListener('change', async (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
   await resetFoto();
+  showFotoCard(true);
+  $('foto-preview').removeAttribute('src');
+  $('ocr-status').textContent = 'Memproses foto…';
   renderBaris();
 
   let blob;
@@ -250,8 +301,9 @@ function renderEditor() {
   syncSeg();
   $('total-nota').value = editor.totalNota;
 
-  $('produk-list').innerHTML = Object.values(db.produk)
+  $('produk-list').innerHTML = produkAktif()
     .map((p) => `<option value="${esc(p.nama)}"></option>`).join('');
+  $('supplier-list').innerHTML = (db.supplier ?? []).map((s) => `<option value="${esc(s)}"></option>`).join('');
 
   document.querySelector('#nota-table tbody').innerHTML = editor.rows.map((r, i) => `
     <tr data-i="${i}">
@@ -288,8 +340,8 @@ function updateRowView(i) {
   const statusEl = tr.querySelector('.status');
   const subEl = tr.querySelector('.subtotal');
   const first = err.nama ?? err.qty ?? err.harga;
-  const produkList = Object.values(db.produk);
-  const lama = produkList.some((p) => p.key === normKey(row.nama));
+  const produkList = produkAktif();
+  const lama = Object.values(db.produk).some((p) => p.key === normKey(row.nama));
   const saran = !err.nama && !lama ? bestMatch(row.nama, produkList) : null;
   const saranHtml = saran ? ` <button class="saran" data-pakai="${i}" data-nama="${esc(saran.nama)}" title="Pakai produk ini">mirip: ${esc(saran.nama)}?</button>` : '';
   if (first) {
@@ -297,7 +349,9 @@ function updateRowView(i) {
     subEl.textContent = '—';
   } else {
     const it = rowToItem(row);
-    statusEl.innerHTML = (lama ? '<span class="chip ok">produk lama</span>' : '<span class="chip new">produk baru</span>') + saranHtml;
+    statusEl.innerHTML = (lama ? '<span class="chip ok">produk lama</span>' : '<span class="chip new">produk baru</span>') + saranHtml
+      + (row.peringatan ? ` <span class="chip warn">${esc(row.peringatan)}</span>` : '')
+      + (row.peringatan && row.saranHarga ? ` <button class="saran" data-harga="${i}" data-nilai="${esc(row.saranHarga)}">harga mungkin ${num(row.saranHarga)}?</button>` : '');
     subEl.textContent = num(it.qty * it.harga);
   }
   tr.classList.toggle('row-bad', !!first);
@@ -328,10 +382,23 @@ tbody.addEventListener('input', (e) => {
   // baris yang diisi manual: teks di nota mengikuti nama sampai dibedakan
   if (f === 'nama' && !row.teks) row.teks = '';
   row[f] = e.target.value;
+  if (f === 'qty' || f === 'harga') { delete row.peringatan; delete row.saranHarga; } // sudah dicek manual
   updateRowView(Number(i));
   updateSummary();
 });
 tbody.addEventListener('click', (e) => {
+  if (e.target.dataset.harga != null) {
+    const i = Number(e.target.dataset.harga);
+    const row = editor.rows[i];
+    row.harga = e.target.dataset.nilai;
+    delete row.peringatan;
+    delete row.saranHarga;
+    const input = document.querySelector(`#nota-table input[data-i="${i}"][data-f="harga"]`);
+    if (input) input.value = row.harga;
+    updateRowView(i);
+    updateSummary();
+    return;
+  }
   const pakai = e.target.dataset.pakai;
   if (pakai != null) {
     const i = Number(pakai);
@@ -486,17 +553,28 @@ $('token').addEventListener('change', () => { setToken($('token').value.trim());
 // ---------- DATA: stok, opname, antrean, riwayat ----------
 let opnameProdukId = null;
 
+function produkAktif() {
+  return Object.values(db.produk).filter((p) => p.aktif !== false);
+}
 function renderData() {
-  const produk = Object.values(db.produk).sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+  const cari = normKey($('cari-stok').value);
+  const arsip = $('tampil-arsip').checked;
+  const produk = Object.values(db.produk)
+    .filter((p) => {
+      const s = ensureStok(db, p.id);
+      if (p.aktif === false && !arsip && !s.A && !s.B) return false; // arsip disembunyikan bila stok kosong
+      return !cari || p.key.includes(cari);
+    })
+    .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
   document.querySelector('#tabel-stok tbody').innerHTML = produk.map((p) => {
     const s = ensureStok(db, p.id);
-    return `<tr>
+    return `<tr class="${p.aktif === false ? 'arsip' : ''}">
       <td>${esc(p.nama)}</td>
       <td class="num ${s.A < 0 ? 'neg' : ''}">${num(s.A)}</td>
       <td class="num ${s.B < 0 ? 'neg' : ''}">${num(s.B)}</td>
       <td><button class="btn small" data-opname="${p.id}">Sesuaikan</button></td>
     </tr>`;
-  }).join('') || '<tr><td colspan="4" class="muted">Belum ada produk</td></tr>';
+  }).join('') || `<tr><td colspan="4" class="muted">${cari ? 'Tidak ada produk yang cocok' : 'Belum ada produk'}</td></tr>`;
 
   const label = { pembelian: 'Pembelian', edit: 'Edit pembelian', opname: 'Penyesuaian stok' };
   $('antrean').innerHTML = db.outbox.length
@@ -630,19 +708,27 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 let installEvent = null;
+function setPasangVisible(v) {
+  $('menu-pasang').hidden = !v;
+  $('btn-pasang-2').hidden = !v;
+}
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   installEvent = e;
-  if (!standalone) $('btn-pasang').hidden = false;
+  if (!standalone) setPasangVisible(true);
 });
-$('btn-pasang').addEventListener('click', async () => {
+async function pasang() {
   if (!installEvent) return;
   installEvent.prompt();
   await installEvent.userChoice.catch(() => {});
   installEvent = null;
-  $('btn-pasang').hidden = true;
-});
-window.addEventListener('appinstalled', () => { $('btn-pasang').hidden = true; });
+  setPasangVisible(false);
+}
+$('btn-pasang-2').addEventListener('click', pasang);
+window.addEventListener('appinstalled', () => setPasangVisible(false));
+$('pasang-info').textContent = standalone
+  ? 'Aplikasi sedang berjalan dalam mode terpasang.'
+  : 'Di iPhone: Safari → Bagikan → Tambahkan ke Layar Utama. Di Android: tombol Pasang muncul bila tersedia.';
 // iPhone/iPad tidak punya tombol pasang otomatis: tampilkan petunjuk sekali
 const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 let hintClosed = false;
@@ -655,8 +741,12 @@ $('btn-tutup-hint').addEventListener('click', () => {
 
 // versi yang sedang berjalan (untuk memastikan update sudah masuk)
 fetch('/api/health').then((r) => r.json()).then((h) => {
-  $('app-versi').textContent = `Versi ${h.commit} · database ${h.db}${h.blob ? '' : ' · penyimpanan foto belum diatur'}`;
+  $('app-versi').textContent = `Versi ${h.commit} · database ${h.db}${h.blob ? '' : ' · penyimpanan foto belum diatur'}${h.master ? '' : ' · master belum diatur'}`;
 }).catch(() => { $('app-versi').textContent = 'Server tidak terjangkau (offline).'; });
+
+$('cari-stok').addEventListener('input', renderData);
+$('tampil-arsip').addEventListener('change', renderData);
+initMaster({ getDb: () => db, onChanged: runSync });
 
 renderBaris();
 showFotoCard(false);

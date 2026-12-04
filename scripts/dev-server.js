@@ -18,6 +18,7 @@ await mkdir(fotoDir, { recursive: true });
 
 const pg = new PGlite(join(dataDir, 'pg'));
 const q = async (text, params = []) => (await pg.query(text, params)).rows;
+const tx = (statements) => pg.transaction(async (t) => { for (const [text, params] of statements) await t.query(text, params ?? []); });
 
 const handlers = makeHandlers({
   getQuery: () => q,
@@ -26,7 +27,8 @@ const handlers = makeHandlers({
     await writeFile(join(fotoDir, name), data);
     return { url: `/dev-foto/${name}` };
   },
-  env: { APP_TOKEN: process.env.APP_TOKEN ?? '' },
+  getTx: () => tx,
+  env: { APP_TOKEN: process.env.APP_TOKEN ?? '', MASTER_PASSWORD: process.env.MASTER_PASSWORD ?? 'master-lokal' },
   ensureSchema: makeEnsureSchema(() => q),
   schemaHash: SCHEMA_HASH,
   blobReady: true,
@@ -40,6 +42,9 @@ const routes = {
   'POST /api/opname': handlers.postOpname,
   'GET /api/revisi': handlers.getRevisiHandler,
   'GET /api/health': handlers.healthHandler,
+  'POST /api/master-login': handlers.postMasterLogin,
+  'GET /api/master-table': handlers.getMasterTable,
+  'POST /api/master-action': handlers.postMasterAction,
 };
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml' };
 

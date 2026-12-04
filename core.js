@@ -2,29 +2,69 @@
 
 export const TOKO_KODE = ['A', 'B'];
 
-// Parse satu baris koreksi teks, contoh yang didukung:
-//   "Indomie Goreng 5 x 3500"
-//   "Indomie Goreng 5 3500"
-//   "Indomie Goreng 5 * 3.500"
+// ---------- Parser baris nota ----------
+// Format yang dikenali (huruf besar/kecil bebas):
+//   "Indomie Goreng 5 x 3500"            "Indomie Goreng 5 3500"
+//   "Indomie Goreng 5 * 3.500"           "Indomie Goreng 5 @ 3.500"
+//   "Gula Pasir 2 KG x 14.000"           (satuan sebelum tanda x/@)
+//   "Indomie 5 x 3.500 17.500"           (subtotal di akhir, dicek: qty × harga = subtotal)
+//   "Indomie 5 3.500 17.500"             (tanpa x: hanya diterima bila qty × harga = subtotal)
+//   "Rp" di depan harga boleh.
+// Format dua baris (nama di baris atas, "5 x 3.500 17.500" di baris bawah) ditangani di rowsFromLines.
+const NUM = '(\\d+(?:[.,]\\d+)?)';
+const PRICE = '(?:rp\\.?\\s*)?(\\d[\\d.,]*)';
+const UNIT = '(?:pcs|pc|bks|bk|btl|dus|pak|pck|kg|gr|g|ltr|lt|l|sak|ikat|lsn|rtg|renteng|bal|krt|box|sct|sachet|kaleng|klg)\\.?';
+const SEP = '(?:x|@|\\*)';
+const RE_SEP = new RegExp(`^(.+?)\\s+${NUM}\\s*(?:${UNIT}\\s*)?${SEP}\\s*${PRICE}(?:\\s+=?\\s*${PRICE})?$`, 'i');
+const RE_TRIPLE = new RegExp(`^(.+?)\\s+${NUM}\\s+${PRICE}\\s+${PRICE}$`, 'i');
+const RE_PAIR = new RegExp(`^(.+?)\\s+${NUM}\\s+${PRICE}$`, 'i');
+const RE_QTY_LINE = new RegExp(`^${NUM}\\s*(?:${UNIT}\\s*)?${SEP}\\s*${PRICE}(?:\\s+=?\\s*${PRICE})?$`, 'i');
+
+const toQty = (s) => Number(String(s).replace(',', '.'));
+const toPrice = (s) => Number(String(s).replace(/[.,]/g, ''));
+// qty × harga dibanding subtotal di nota. Qty bulat: harus persis (selisih apa pun = salah baca).
+// Qty pecahan (mis. 1,5 kg): boleh selisih pembulatan kecil.
+const close = (prod, sub, qty = 1) => Math.abs(prod - sub) <= (Number.isInteger(qty) ? 1 : Math.max(1, sub * 0.005));
+
+function build(raw, nama, qty, harga, subtotal) {
+  nama = String(nama).trim();
+  if (!nama) return { raw, nama: raw, qty: null, harga: null, error: 'nama produk kosong' };
+  if (!Number.isFinite(qty) || qty <= 0) return { raw, nama, qty: null, harga, error: 'qty harus > 0' };
+  if (!Number.isFinite(harga) || harga < 0) return { raw, nama, qty, harga: null, error: 'harga tidak valid' };
+  if (subtotal != null && !close(qty * harga, subtotal, qty)) {
+    return { raw, nama, qty, harga, subtotal, error: `qty × harga (${qty * harga}) ≠ subtotal di nota (${subtotal})` };
+  }
+  return { raw, nama, qty, harga, ...(subtotal != null ? { subtotal } : {}), error: null };
+}
+
 export function parseLine(line) {
   const s = String(line ?? '').replace(/\s+/g, ' ').trim();
   if (!s) return null;
 
-  // Pemisah qty–harga wajib spasi atau tanda x/*, supaya "15000" tidak terpecah jadi "1500" + "0".
-  const m = s.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)(?:\s*(?:x|X|\*)\s*|\s+)(\d[\d.,]*)$/);
-  if (!m) {
+  let m = s.match(RE_SEP);
+  if (m) return build(s, m[1], toQty(m[2]), toPrice(m[3]), m[4] != null ? toPrice(m[4]) : null);
+
+  m = s.match(RE_TRIPLE);
+  if (m) {
+    const qty = toQty(m[2]);
+    const harga = toPrice(m[3]);
+    const sub = toPrice(m[4]);
+    if (close(qty * harga, sub, qty)) return build(s, m[1], qty, harga, sub);
     return { raw: s, nama: s, qty: null, harga: null, error: 'format tidak dikenali (contoh: "Nama 5 x 3500")' };
   }
 
-  const nama = m[1].trim();
-  const qty = Number(m[2].replace(',', '.'));
-  const harga = Number(m[3].replace(/[.,]/g, ''));
+  m = s.match(RE_PAIR);
+  if (m) return build(s, m[1], toQty(m[2]), toPrice(m[3]), null);
 
-  if (!nama) return { raw: s, nama: s, qty: null, harga: null, error: 'nama produk kosong' };
-  if (!Number.isFinite(qty) || qty <= 0) return { raw: s, nama, qty: null, harga, error: 'qty harus > 0' };
-  if (!Number.isFinite(harga) || harga < 0) return { raw: s, nama, qty, harga: null, error: 'harga tidak valid' };
+  return { raw: s, nama: s, qty: null, harga: null, error: 'format tidak dikenali (contoh: "Nama 5 x 3500")' };
+}
 
-  return { raw: s, nama, qty, harga, error: null };
+// Baris tanpa nama berisi qty dan harga, mis. "5 x 3.500 17.500" atau "2 KG @ 14.000"
+export function parseQtyLine(line) {
+  const s = String(line ?? '').replace(/\s+/g, ' ').trim();
+  const m = s.match(RE_QTY_LINE);
+  if (!m) return null;
+  return { qty: toQty(m[1]), harga: toPrice(m[2]), subtotal: m[3] != null ? toPrice(m[3]) : null };
 }
 
 export function parseText(text) {
@@ -281,6 +321,7 @@ function validateCommon(body) {
       clientId,
       tanggal,
       supplier: String(supplier ?? '').trim().slice(0, 200),
+      supplierKey: normKey(String(supplier ?? '').slice(0, 200)),
       tokoSimpan,
       totalNota: totalNota == null ? null : Number(totalNota),
       total: clean.reduce((s, it) => s + it.qty * it.harga, 0),
@@ -337,7 +378,7 @@ export function fromServerState(state) {
   let maxId = 0;
   for (const p of state.produk ?? []) {
     const id = Number(p.id);
-    db.produk[id] = { id, nama: p.nama, key: normKey(p.nama) };
+    db.produk[id] = { id, nama: p.nama, key: normKey(p.nama), aktif: p.aktif !== false };
     db.stok[id] = { A: Number(p.stok_a ?? 0), B: Number(p.stok_b ?? 0) };
     maxId = Math.max(maxId, id);
   }
@@ -364,6 +405,7 @@ export function fromServerState(state) {
     nama: o.nama, tokoKode: o.toko_kode, sebelum: Number(o.qty_sebelum), sesudah: Number(o.qty_sesudah),
     alasan: o.alasan, waktu: o.dibuat_pada,
   }));
+  db.supplier = state.supplier ?? [];
   db.alias = Object.fromEntries((state.alias ?? []).map((a) => [a.alias_key, a.nama]));
   db.nextId = maxId + 1;
   return db;
@@ -427,20 +469,49 @@ export function bestMatch(nama, produkList, min = 0.7) {
 // alias: { [aliasKey]: namaProduk } — nama di nota yang sudah pernah dipetakan ke produk.
 export function rowsFromLines(lines, alias = {}) {
   const rows = [];
-  for (const raw of lines) {
-    const p = parseLine(raw);
-    if (!p) continue;
-    if (isNonItemLine(p.raw)) continue;
-    // baris tak terbaca tetap ditampilkan bila mirip barang: ada huruf dan minimal dua angka (qty dan harga)
-    if (p.error && !(/[a-z]/i.test(p.raw) && (p.raw.match(/\d+/g) ?? []).length >= 2)) continue;
-    const teks = p.error ? p.raw : p.nama;
+  const list = lines.map((l) => String(l ?? ''));
+  // saran harga bila subtotal tidak cocok: subtotal ÷ qty (hanya bila hasilnya bulat)
+  const saranHarga = (qty, sub) => (sub != null && qty > 0 && Number.isInteger(sub / qty) ? sub / qty : null);
+  const push = (teks, qty, harga, peringatan, sub) => {
     const mapped = alias[normKey(teks)];
     rows.push({
       teks,
       nama: mapped ?? teks,
-      qty: p.qty == null ? '' : String(p.qty),
-      harga: p.harga == null ? '' : String(p.harga),
+      qty: qty == null ? '' : String(qty),
+      harga: harga == null ? '' : String(harga),
+      ...(peringatan ? { peringatan } : {}),
+      ...(peringatan && saranHarga(qty, sub) != null && saranHarga(qty, sub) !== harga ? { saranHarga: String(saranHarga(qty, sub)) } : {}),
     });
+  };
+  for (let i = 0; i < list.length; i++) {
+    const p = parseLine(list[i]);
+    if (!p) continue;
+    if (isNonItemLine(p.raw)) continue;
+
+    // format dua baris: nama di baris ini, "5 x 3.500 17.500" di baris berikutnya
+    if (p.error && /[a-z]/i.test(p.raw)) {
+      const next = parseQtyLine(list[i + 1]);
+      if (next) {
+        const nama = p.raw.trim();
+        const beda = next.subtotal != null && !close(next.qty * next.harga, next.subtotal, next.qty);
+        push(nama, next.qty, next.harga, beda ? `qty × harga ≠ subtotal di nota (${next.subtotal})` : null, next.subtotal);
+        i++;
+        continue;
+      }
+    }
+    // qty dan harga terbaca tetapi subtotal di nota tidak cocok: tampilkan sebagai peringatan
+    if (p.error && p.qty != null && p.harga != null) {
+      push(p.nama, p.qty, p.harga, `qty × harga ≠ subtotal di nota (${p.subtotal})`, p.subtotal);
+      continue;
+    }
+    // baris tak terbaca tetap ditampilkan bila mirip barang: ada huruf, minimal dua angka (qty dan harga),
+    // dan salah satunya mirip harga (>= 100). Baris alamat seperti "31. Raya Cibubur 21" tidak lolos.
+    if (p.error) {
+      const angka = (p.raw.match(/\d[\d.,]*/g) ?? []).map(toPrice);
+      if (!(/[a-z]/i.test(p.raw) && angka.length >= 2 && angka.some((n) => n >= 100))) continue;
+    }
+    if (p.error) push(p.raw, null, null);
+    else push(p.nama, p.qty, p.harga);
   }
   return rows;
 }

@@ -1,0 +1,30 @@
+[
+  {
+    "file": "nota-minimarket-berkah.jpg",
+    "judul": "Minimarket (2 baris)",
+    "ket": "Nama di baris atas, qty x harga di bawah. Bersih.",
+    "total": 183500,
+    "jumlah_barang": 5
+  },
+  {
+    "file": "nota-grosir-makmur.jpg",
+    "judul": "Grosir (singkatan)",
+    "ket": "Satu baris dengan subtotal, banyak singkatan. Agak miring.",
+    "total": 484600,
+    "jumlah_barang": 6
+  },
+  {
+    "file": "nota-sumber-rejeki.jpg",
+    "judul": "Toko kelontong (satuan)",
+    "ket": "Satuan KG/PAK dan tanda @. Kertas agak pudar.",
+    "total": 464000,
+    "jumlah_barang": 7
+  },
+  {
+    "file": "nota-warung-redup.jpg",
+    "judul": "Foto redup (sulit)",
+    "ket": "Cahaya tidak rata, sedikit buram. Uji koreksi per baris.",
+    "total": 478500,
+    "jumlah_barang": 4
+  }
+]

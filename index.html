@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Kulak Stok</title>
   <meta name="description" content="Catat belanja kulakan dari foto nota, stok Toko A dan Toko B." />
-  <meta name="theme-color" content="#0f766e" />
+  <meta name="theme-color" content="#e7ecea" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0f1413" media="(prefers-color-scheme: dark)" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
@@ -18,212 +19,278 @@
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 </head>
 <body>
-  <div class="app">
-    <header class="appbar">
-      <div class="appbar-inner">
-        <div class="brand">
-          <img src="/icons/icon-192.png" alt="" width="28" height="28" />
-          <span>Kulak Stok</span>
+  <main class="content">
+    <!-- header menyatu dengan halaman: tanpa bilah, ikut tergulir -->
+    <div class="topbar">
+      <div class="brand">
+        <img src="/icons/icon-192.png" alt="" width="26" height="26" />
+        <span>Kulak Stok</span>
+      </div>
+      <span id="sync-status" data-state="busy">Memuat…</span>
+    </div>
+
+    <div id="ios-hint" class="hint" hidden>
+      <strong>Pasang di iPhone:</strong> ketuk <em>Bagikan</em> di Safari, lalu <em>Tambahkan ke Layar Utama</em>.
+      <button id="btn-tutup-hint" class="link">Tutup</button>
+    </div>
+
+    <!-- 1. FOTO -> OCR -> koreksi teks per baris -->
+    <section id="tab-input" class="tab active">
+      <h1 class="page-title">Foto nota</h1>
+      <p class="page-sub">Potret nota belanja. Teksnya dibaca otomatis, lalu Anda cek per baris.</p>
+
+      <label id="foto-drop" class="dropzone" for="foto">
+        <input type="file" id="foto" accept="image/*" capture="environment" />
+        <span class="dz-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="34" height="34"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+        </span>
+        <span class="dz-title">Ambil foto nota</span>
+        <span class="dz-sub">Ketuk untuk memotret atau pilih dari galeri</span>
+      </label>
+
+      <figure id="foto-card" class="foto-card" hidden>
+        <img id="foto-preview" alt="Foto nota" />
+        <figcaption>
+          <span id="ocr-status" class="muted"></span>
+          <label for="foto" class="btn small">Ganti foto</label>
+        </figcaption>
+      </figure>
+
+      <div id="baris-wrap" class="card" hidden>
+        <h2>Cek teks per baris</h2>
+        <p class="muted">Ketik <strong>persis seperti tercetak</strong>, termasuk singkatan. Nama produk dibetulkan nanti di nota. Centang "abaikan" untuk baris yang tidak terbaca.</p>
+        <ol id="baris-list" class="baris-list"></ol>
+      </div>
+
+      <div id="manual-wrap" class="card">
+        <h2>Atau ketik teks nota</h2>
+        <label class="sr-only" for="raw">Teks nota</label>
+        <textarea id="raw" rows="6" placeholder="Indomie Goreng 5 x 3500&#10;Gula Pasir 2 KG x 14.000"></textarea>
+      </div>
+
+      <div class="actions stack">
+        <button id="btn-ke-nota" class="btn primary block">Lanjut ke nota</button>
+        <button id="btn-nota-kosong" class="btn ghost block">Isi manual tanpa foto</button>
+      </div>
+    </section>
+
+    <!-- 2. NOTA -->
+    <section id="tab-nota" class="tab">
+      <div id="edit-banner" class="banner" hidden>
+        <span id="edit-banner-text"></span>
+        <button id="btn-batal-edit" class="btn small">Batal</button>
+      </div>
+      <h1 class="page-title">Nota</h1>
+
+      <details class="nota-foto card" id="nota-foto-wrap">
+        <summary>Lihat foto nota</summary>
+        <img id="nota-foto" alt="Foto nota untuk dicocokkan" hidden />
+        <p id="nota-foto-kosong" class="muted">Tidak ada foto. Cocokkan dengan nota fisik.</p>
+      </details>
+
+      <div class="card">
+        <div class="form-grid">
+          <label>Toko penjual
+            <input id="supplier" placeholder="Nama toko grosir" autocomplete="off" list="supplier-list" />
+          </label>
+          <label>Tanggal
+            <input id="tanggal" type="date" />
+          </label>
         </div>
-        <div class="appbar-right">
-          <span id="sync-status" data-state="busy">Memuat…</span>
-          <button id="btn-pasang" class="btn-pasang" hidden>
-            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            Pasang
-          </button>
+        <datalist id="supplier-list"></datalist>
+        <div class="seg-label">Simpan stok ke</div>
+        <div class="segmented" role="radiogroup" aria-label="Simpan stok ke">
+          <select id="toko-simpan" class="sr-only" tabindex="-1" aria-hidden="true">
+            <option value="A">Toko A</option>
+            <option value="B">Toko B</option>
+          </select>
+          <button type="button" class="seg" data-toko="A" role="radio">Toko A</button>
+          <button type="button" class="seg" data-toko="B" role="radio">Toko B</button>
         </div>
       </div>
-    </header>
 
-    <main class="content">
-      <div id="ios-hint" class="hint" hidden>
-        <strong>Pasang di iPhone:</strong> ketuk tombol <em>Bagikan</em> di Safari, lalu pilih <em>Tambahkan ke Layar Utama</em>.
-        <button id="btn-tutup-hint" class="link">Tutup</button>
+      <div class="card nota-isi">
+        <div class="card-head">
+          <h2>Barang</h2>
+          <span class="muted" id="nota-msg"></span>
+        </div>
+        <table id="nota-table">
+          <thead>
+            <tr><th>#</th><th>Nama produk</th><th>Qty</th><th>Harga satuan</th><th>Subtotal</th><th>Status</th><th></th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <datalist id="produk-list"></datalist>
+        <button id="btn-tambah-baris" class="btn ghost block">+ Tambah barang</button>
       </div>
 
-      <!-- 1. FOTO -> OCR -> koreksi teks per baris -->
-      <section id="tab-input" class="tab active">
-        <h1 class="page-title">Foto nota</h1>
-        <p class="page-sub">Potret nota belanja. Teksnya dibaca otomatis, lalu Anda cek per baris.</p>
-
-        <label id="foto-drop" class="dropzone" for="foto">
-          <input type="file" id="foto" accept="image/*" capture="environment" />
-          <span class="dz-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="36" height="36"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
-          </span>
-          <span class="dz-title">Ambil foto nota</span>
-          <span class="dz-sub">Ketuk untuk memotret atau pilih dari galeri</span>
+      <div class="card ringkasan">
+        <div class="sum-row"><span>Total hitungan</span><strong id="total-hitung">Rp 0</strong></div>
+        <label class="sum-row">Total di nota
+          <input id="total-nota" inputmode="numeric" placeholder="opsional" />
         </label>
+        <div id="selisih" class="warn" hidden></div>
+        <label id="alasan-wrap" hidden>Alasan edit (wajib)
+          <input id="alasan" placeholder="mis. qty salah baca OCR" />
+        </label>
+      </div>
 
-        <figure id="foto-card" class="foto-card" hidden>
-          <img id="foto-preview" alt="Foto nota" />
-          <figcaption>
-            <span id="ocr-status" class="muted"></span>
-            <label for="foto" class="btn small">Ganti foto</label>
-          </figcaption>
-        </figure>
+      <div class="actions stack sticky-action">
+        <button id="btn-simpan" class="btn primary block">Simpan pembelian</button>
+      </div>
+    </section>
 
-        <div id="baris-wrap" class="card" hidden>
-          <h2>Cek teks per baris</h2>
-          <p class="muted">Ketik <strong>persis seperti tercetak</strong>, termasuk singkatan. Nama produk dibetulkan nanti di nota. Centang "abaikan" untuk baris yang tidak terbaca.</p>
-          <ol id="baris-list" class="baris-list"></ol>
+    <!-- 3. STOK & RIWAYAT -->
+    <section id="tab-data" class="tab">
+      <h1 class="page-title">Stok & riwayat</h1>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Stok saat ini</h2>
+          <label class="inline-check"><input type="checkbox" id="tampil-arsip" /> tampilkan arsip</label>
         </div>
+        <label class="sr-only" for="cari-stok">Cari produk</label>
+        <input id="cari-stok" type="search" placeholder="Cari produk…" autocomplete="off" />
+        <table id="tabel-stok">
+          <thead><tr><th>Produk</th><th class="num">Toko A</th><th class="num">Toko B</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
 
-        <div id="manual-wrap" class="card">
-          <h2>Atau ketik teks nota</h2>
-          <label class="sr-only" for="raw">Teks nota</label>
-          <textarea id="raw" rows="6" placeholder="Indomie Goreng 5 x 3500&#10;Gula Pasir 2 x 14000"></textarea>
+      <form id="opname-form" class="card" hidden>
+        <h2>Sesuaikan stok: <span id="opname-nama"></span></h2>
+        <div class="form-grid">
+          <label>Toko
+            <select id="opname-toko"><option value="A">Toko A</option><option value="B">Toko B</option></select>
+          </label>
+          <label>Stok tercatat
+            <input id="opname-sekarang" disabled />
+          </label>
+          <label>Stok sebenarnya
+            <input id="opname-baru" inputmode="decimal" required />
+          </label>
         </div>
-
-        <div class="actions stack">
-          <button id="btn-ke-nota" class="btn primary block">Lanjut ke nota</button>
-          <button id="btn-nota-kosong" class="btn ghost block">Isi manual tanpa foto</button>
+        <label>Alasan (wajib)
+          <input id="opname-alasan" placeholder="mis. hitung fisik, barang rusak, hilang" required />
+        </label>
+        <p id="opname-msg" class="muted"></p>
+        <div class="actions">
+          <button type="submit" class="btn primary">Simpan penyesuaian</button>
+          <button type="button" id="btn-opname-batal" class="btn ghost">Batal</button>
         </div>
-      </section>
+      </form>
 
-      <!-- 2. NOTA (tabel editable, untuk pembelian baru maupun edit) -->
-      <section id="tab-nota" class="tab">
-        <div id="edit-banner" class="banner" hidden>
-          <span id="edit-banner-text"></span>
-          <button id="btn-batal-edit" class="btn small">Batal</button>
-        </div>
-        <h1 class="page-title">Nota</h1>
+      <div class="card">
+        <div class="card-head"><h2>Menunggu dikirim</h2></div>
+        <ul id="antrean" class="list"></ul>
+      </div>
 
-        <details class="nota-foto card" id="nota-foto-wrap">
-          <summary>Lihat foto nota</summary>
-          <img id="nota-foto" alt="Foto nota untuk dicocokkan" hidden />
-          <p id="nota-foto-kosong" class="muted">Tidak ada foto. Cocokkan dengan nota fisik.</p>
-        </details>
+      <div class="card">
+        <div class="card-head"><h2>Riwayat pembelian</h2></div>
+        <ul id="riwayat" class="list riwayat"></ul>
+      </div>
 
+      <div class="card">
+        <div class="card-head"><h2>Riwayat penyesuaian stok</h2></div>
+        <ul id="riwayat-opname" class="list"></ul>
+      </div>
+    </section>
+
+    <!-- 4. MASTER DATA (password) -->
+    <section id="tab-master" class="tab">
+      <h1 class="page-title">Master data</h1>
+
+      <form id="master-login" class="card">
+        <h2>Masukkan password master</h2>
+        <p class="muted">Halaman ini menampilkan semua isi database. Password diatur di Vercel (<code>MASTER_PASSWORD</code>).</p>
+        <label class="sr-only" for="master-password">Password master</label>
+        <input id="master-password" type="password" autocomplete="current-password" placeholder="Password master" required />
+        <p id="master-login-msg" class="err-text small"></p>
+        <div class="actions"><button type="submit" class="btn primary">Buka master data</button></div>
+      </form>
+
+      <div id="master-body" hidden>
+        <div class="chips" id="master-tabs" role="tablist" aria-label="Pilih tabel"></div>
         <div class="card">
-          <div class="form-grid">
-            <label>Toko penjual
-              <input id="supplier" placeholder="Nama toko grosir" autocomplete="off" />
-            </label>
-            <label>Tanggal
-              <input id="tanggal" type="date" />
-            </label>
+          <div class="master-tools">
+            <label class="sr-only" for="master-cari">Cari</label>
+            <input id="master-cari" type="search" placeholder="Cari di tabel ini…" autocomplete="off" />
+            <button id="master-csv" class="btn small">Unduh CSV</button>
+            <button id="master-keluar" class="btn small ghost">Kunci</button>
           </div>
-          <div class="seg-label">Simpan stok ke</div>
-          <div class="segmented" role="radiogroup" aria-label="Simpan stok ke">
-            <select id="toko-simpan" class="sr-only" tabindex="-1" aria-hidden="true">
-              <option value="A">Toko A</option>
-              <option value="B">Toko B</option>
-            </select>
-            <button type="button" class="seg" data-toko="A" role="radio">Toko A</button>
-            <button type="button" class="seg" data-toko="B" role="radio">Toko B</button>
+          <p id="master-info" class="muted small"></p>
+          <div class="table-scroll"><table id="master-table" class="grid-table"><thead></thead><tbody></tbody></table></div>
+          <div class="pager">
+            <button id="master-prev" class="btn small">‹ Sebelumnya</button>
+            <span id="master-page" class="muted small"></span>
+            <button id="master-next" class="btn small">Berikutnya ›</button>
           </div>
         </div>
 
-        <div class="card nota-isi">
-          <div class="card-head">
-            <h2>Barang</h2>
-            <span class="muted" id="nota-msg"></span>
-          </div>
-          <table id="nota-table">
-            <thead>
-              <tr><th>#</th><th>Nama produk</th><th>Qty</th><th>Harga satuan</th><th>Subtotal</th><th>Status</th><th></th></tr>
-            </thead>
-            <tbody></tbody>
-          </table>
-          <datalist id="produk-list"></datalist>
-          <button id="btn-tambah-baris" class="btn ghost block">+ Tambah barang</button>
-        </div>
-
-        <div class="card ringkasan">
-          <div class="sum-row"><span>Total hitungan</span><strong id="total-hitung">Rp 0</strong></div>
-          <label class="sum-row">Total di nota
-            <input id="total-nota" inputmode="numeric" placeholder="opsional" />
+        <form id="gabung-form" class="card" hidden>
+          <h2>Gabungkan produk</h2>
+          <p class="muted">Semua pembelian, stok, dan riwayat dari <strong id="gabung-dari"></strong> pindah ke produk tujuan. Nama lama otomatis menjadi alias. Tindakan ini tidak bisa dibatalkan.</p>
+          <label>Produk tujuan
+            <input id="gabung-ke" list="produk-list" autocomplete="off" required placeholder="Ketik nama produk tujuan" />
           </label>
-          <div id="selisih" class="warn" hidden></div>
-          <label id="alasan-wrap" hidden>Alasan edit (wajib)
-            <input id="alasan" placeholder="mis. qty salah baca OCR" />
-          </label>
-        </div>
-
-        <div class="actions stack sticky-action">
-          <button id="btn-simpan" class="btn primary block">Simpan pembelian</button>
-        </div>
-      </section>
-
-      <!-- DATA -->
-      <section id="tab-data" class="tab">
-        <h1 class="page-title">Stok & riwayat</h1>
-
-        <div class="card">
-          <div class="card-head"><h2>Stok saat ini</h2></div>
-          <table id="tabel-stok">
-            <thead><tr><th>Produk</th><th class="num">Toko A</th><th class="num">Toko B</th><th></th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-
-        <form id="opname-form" class="card" hidden>
-          <h2>Sesuaikan stok: <span id="opname-nama"></span></h2>
-          <div class="form-grid">
-            <label>Toko
-              <select id="opname-toko"><option value="A">Toko A</option><option value="B">Toko B</option></select>
-            </label>
-            <label>Stok tercatat
-              <input id="opname-sekarang" disabled />
-            </label>
-            <label>Stok sebenarnya
-              <input id="opname-baru" inputmode="decimal" required />
-            </label>
-          </div>
-          <label>Alasan (wajib)
-            <input id="opname-alasan" placeholder="mis. hitung fisik, barang rusak, hilang" required />
-          </label>
-          <p id="opname-msg" class="muted"></p>
+          <p id="gabung-msg" class="muted"></p>
           <div class="actions">
-            <button type="submit" class="btn primary">Simpan penyesuaian</button>
-            <button type="button" id="btn-opname-batal" class="btn ghost">Batal</button>
+            <button type="submit" class="btn primary">Gabungkan</button>
+            <button type="button" id="gabung-batal" class="btn ghost">Batal</button>
           </div>
         </form>
+      </div>
+    </section>
 
-        <div class="card">
-          <div class="card-head"><h2>Menunggu dikirim</h2></div>
-          <ul id="antrean" class="list"></ul>
-        </div>
+    <!-- 5. PENGATURAN -->
+    <section id="tab-pengaturan" class="tab">
+      <h1 class="page-title">Pengaturan</h1>
+      <div class="card">
+        <h2>Server</h2>
+        <label>Token aplikasi (sama dengan APP_TOKEN di Vercel)
+          <input id="token" type="password" autocomplete="off" placeholder="kosongkan jika tidak dipakai" />
+        </label>
+        <div class="actions"><button id="btn-sync" class="btn">Sinkron sekarang</button></div>
+        <p class="muted small" id="app-versi"></p>
+      </div>
+      <div class="card">
+        <h2>Aplikasi</h2>
+        <p class="muted">Pasang di layar utama supaya terbuka seperti aplikasi dan bisa dipakai offline.</p>
+        <div class="actions"><button id="btn-pasang-2" class="btn" hidden>Pasang aplikasi</button></div>
+        <p id="pasang-info" class="muted small"></p>
+      </div>
+    </section>
+  </main>
 
-        <div class="card">
-          <div class="card-head"><h2>Riwayat pembelian</h2></div>
-          <ul id="riwayat" class="list riwayat"></ul>
-        </div>
+  <!-- tombol menu mengambang -->
+  <button id="fab" class="fab" aria-haspopup="dialog" aria-controls="menu" aria-label="Buka menu">
+    <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+  </button>
 
-        <div class="card">
-          <div class="card-head"><h2>Riwayat penyesuaian stok</h2></div>
-          <ul id="riwayat-opname" class="list"></ul>
-        </div>
+  <dialog id="menu" class="sheet" aria-label="Menu">
+    <div class="sheet-head">
+      <strong>Menu</strong>
+      <button class="sheet-close" data-close aria-label="Tutup menu">✕</button>
+    </div>
+    <div class="menu-grid">
+      <button class="menu-item" data-go="input"><span class="mi-ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg></span><span><strong>Foto nota</strong><small>Potret dan baca nota</small></span></button>
+      <button class="menu-item" data-go="nota"><span class="mi-ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-2-1.3L14 21l-2-1.3L10 21l-2-1.3L6 21z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></span><span><strong>Nota</strong><small>Cek barang, simpan</small></span></button>
+      <button class="menu-item" data-go="data"><span class="mi-ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7l8-4 8 4-8 4-8-4zM4 7v10l8 4 8-4V7M12 11v10"/></svg></span><span><strong>Stok & riwayat</strong><small>Toko A, Toko B, opname</small></span></button>
+      <button class="menu-item" data-go="master"><span class="mi-ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span><span><strong>Master data</strong><small>Semua tabel database</small></span></button>
+      <button class="menu-item" data-act="contoh"><span class="mi-ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/><path d="M7.5 15h9"/></svg></span><span><strong>Contoh nota</strong><small>Coba dengan foto simulasi</small></span></button>
+      <button class="menu-item" data-go="pengaturan"><span class="mi-ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span><span><strong>Pengaturan</strong><small>Token, sinkron, versi</small></span></button>
+      <button class="menu-item" data-act="pasang" id="menu-pasang" hidden><span class="mi-ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14"/></svg></span><span><strong>Pasang aplikasi</strong><small>Ke layar utama</small></span></button>
+    </div>
+  </dialog>
 
-        <div class="card">
-          <h2>Server</h2>
-          <label>Token aplikasi (sama dengan APP_TOKEN di Vercel)
-            <input id="token" type="password" autocomplete="off" placeholder="kosongkan jika tidak dipakai" />
-          </label>
-          <div class="actions">
-            <button id="btn-sync" class="btn">Sinkron sekarang</button>
-          </div>
-          <p class="muted small" id="app-versi"></p>
-        </div>
-      </section>
-    </main>
-
-    <nav class="bottomnav" aria-label="Menu utama">
-      <button data-tab="input" class="active">
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
-        <span>Foto</span>
-      </button>
-      <button data-tab="nota">
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 3h12v18l-2-1.3L14 21l-2-1.3L10 21l-2-1.3L6 21z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8h6M9 12h6M9 16h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-        <span>Nota</span>
-      </button>
-      <button data-tab="data">
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7l8-4 8 4-8 4-8-4zM4 12l8 4 8-4M4 17l8 4 8-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-        <span>Stok</span>
-      </button>
-    </nav>
-  </div>
+  <dialog id="contoh" class="sheet" aria-label="Contoh nota">
+    <div class="sheet-head">
+      <strong>Contoh nota</strong>
+      <button class="sheet-close" data-close aria-label="Tutup">✕</button>
+    </div>
+    <p class="muted">Foto nota simulasi untuk mencoba OCR. Tidak ada yang tersimpan sampai Anda menekan Simpan.</p>
+    <div class="contoh-grid" id="contoh-list"></div>
+  </dialog>
 
   <script type="module" src="/app.js"></script>
 </body>

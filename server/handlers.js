@@ -1,6 +1,7 @@
 import { validatePayload, validateEditPayload, validateOpnamePayload } from '../core.js';
 import { savePembelian, getState, editPembelian, saveOpname, getRevisi } from './repo.js';
 import { json, checkToken, serverError } from './http.js';
+import { makeMasterToken, verifyMasterToken, checkPassword, listTable, mergeProduk, setAktif, TABLES } from './master.js';
 
 const MAX_FOTO_BYTES = 4 * 1024 * 1024; // batas body fungsi Vercel ~4.5 MB
 const FOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -23,6 +24,7 @@ export function makeHandlers(deps) {
       skema: null,
       blob: Boolean(env.BLOB_READ_WRITE_TOKEN) || Boolean(deps.blobReady),
       token: Boolean(env.APP_TOKEN),
+      master: Boolean(env.MASTER_PASSWORD),
     };
     try {
       const q = await db();
@@ -135,5 +137,60 @@ export function makeHandlers(deps) {
     }
   }
 
-  return { getStateHandler, postPembelian, postFoto, postEdit, postOpname, getRevisiHandler, healthHandler };
+  // ---------- master ----------
+  const tx = async () => {
+    if (deps.ensureSchema) await deps.ensureSchema();
+    return deps.getTx();
+  };
+  const masterSecret = () => env.MASTER_PASSWORD || '';
+  function checkMaster(request) {
+    if (!masterSecret()) return json({ error: 'Menu master belum diaktifkan. Isi MASTER_PASSWORD di Vercel.' }, 403);
+    if (!verifyMasterToken(request.headers.get('x-master-token'), masterSecret())) {
+      return json({ error: 'Sesi master berakhir. Masukkan password lagi.' }, 401);
+    }
+    return null;
+  }
+
+  async function postMasterLogin(request) {
+    if (!masterSecret()) return json({ error: 'Menu master belum diaktifkan. Isi MASTER_PASSWORD di Vercel.' }, 403);
+    const body = await request.json().catch(() => ({}));
+    if (!checkPassword(String(body?.password ?? ''), masterSecret())) {
+      await new Promise((r) => setTimeout(r, deps.loginDelayMs ?? 800)); // perlambat tebakan password
+      return json({ error: 'Password salah.' }, 401);
+    }
+    return json({ token: makeMasterToken(masterSecret()), tabel: Object.entries(TABLES).map(([id, t]) => ({ id, label: t.label })) });
+  }
+
+  async function getMasterTable(request) {
+    const denied = checkMaster(request);
+    if (denied) return denied;
+    const p = new URL(request.url).searchParams;
+    try {
+      return json(await listTable(await db(), p.get('tabel'), { page: p.get('page'), limit: p.get('limit'), cari: p.get('cari') }));
+    } catch (err) {
+      if (err.status) return json({ error: err.message }, err.status);
+      return serverError(err);
+    }
+  }
+
+  async function postMasterAction(request) {
+    const denied = checkMaster(request);
+    if (denied) return denied;
+    const body = await request.json().catch(() => null);
+    if (!body) return json({ error: 'Body harus JSON.' }, 400);
+    try {
+      if (body.aksi === 'gabung') return json(await mergeProduk(await db(), await tx(), body.dari, body.ke));
+      if (body.aksi === 'arsip') return json(await setAktif(await db(), await tx(), body.id, false));
+      if (body.aksi === 'aktifkan') return json(await setAktif(await db(), await tx(), body.id, true));
+      return json({ error: 'Aksi tidak dikenal.' }, 400);
+    } catch (err) {
+      if (err.status) return json({ error: err.message }, err.status);
+      return serverError(err);
+    }
+  }
+
+  return {
+    getStateHandler, postPembelian, postFoto, postEdit, postOpname, getRevisiHandler, healthHandler,
+    postMasterLogin, getMasterTable, postMasterAction,
+  };
 }

@@ -65,7 +65,7 @@ test('health: ok bila database tersambung, 503 bila DATABASE_URL belum diatur', 
   const r = await h.healthHandler();
   assert.equal(r.status, 200);
   const body = await r.json();
-  assert.deepEqual(body, { ok: true, commit: 'abcdef1', db: 'ok', skema: SCHEMA_HASH, blob: false, token: true });
+  assert.deepEqual(body, { ok: true, commit: 'abcdef1', db: 'ok', skema: SCHEMA_HASH, blob: false, token: true, master: false });
 
   const h2 = makeHandlers({
     getQuery: () => { throw new Error('DATABASE_URL belum di-set di environment.'); }, putBlob: async () => ({}), env: {},

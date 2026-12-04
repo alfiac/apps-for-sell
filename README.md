@@ -37,6 +37,9 @@ Neon Postgres: toko, produk, stok, pembelian, pembelian_item
 | `pembelian_revisi` | isi sebelum dan sesudah setiap edit, alasan |
 | `stok_opname` | produk, toko, stok sebelum, sesudah, alasan |
 | `alias_produk` | nama di nota → produk, dipelajari dari koreksi |
+| `supplier` | toko grosir (saran nama, rekap belanja) |
+| `stok_mutasi` | buku mutasi: setiap perubahan stok dan sumbernya; jumlahnya selalu sama dengan `stok` |
+| `master_log` | jejak tindakan di menu Master |
 
 Kolom dataset di `pembelian`: `ocr` (hasil OCR murni + posisi setiap baris) dan `ocr_gt` (teks koreksi manusia, sejajar dengan baris OCR). `pembelian_item.teks_nota` menyimpan nama barang persis seperti di nota.
 
@@ -67,7 +70,8 @@ npm test
    - `DATABASE_URL` = connection string Neon
    - `APP_TOKEN` = kata acak panjang (pengunci sederhana agar orang lain tidak bisa menulis data)
 5. **Deploy** (atau Redeploy setelah env diisi).
-6. Buka aplikasi, masuk ke tab **Data**, isi **Token aplikasi** dengan nilai `APP_TOKEN`.
+6. Buka aplikasi → tombol menu (kanan bawah) → **Pengaturan**, isi **Token aplikasi** dengan nilai `APP_TOKEN`.
+7. Opsional: isi `MASTER_PASSWORD` untuk membuka menu **Master data**.
 
 Alternatif untuk langkah 1: isi `.env` (lihat `.env.example`) lalu jalankan `npm run migrate`.
 
@@ -91,6 +95,16 @@ Hasilnya di folder `dataset/`: `images/`, `manifest.jsonl`, dan `tesstrain/` (po
 Sumber data: Neon bila `DATABASE_URL` ada di `.env`, kalau tidak: database lokal `npm run dev` (hentikan server dev dulu).
 
 Agar label benar: di koreksi per baris, ketik **persis seperti tercetak**, termasuk singkatan. Pembetulan nama produk dilakukan di tabel nota, bukan di teks baris.
+
+## Menu Master (khusus pemilik)
+
+Menu **Master data** menampilkan semua tabel database (produk, mutasi stok, pembelian, item, supplier, revisi, opname, alias, log) dengan pencarian, halaman, dan unduh CSV. Di tabel produk ada tombol **Gabung** (menyatukan produk duplikat beserta stok dan riwayatnya; nama lama menjadi alias) dan **Arsip**.
+
+Aktifkan dengan mengisi `MASTER_PASSWORD` di Vercel → Settings → Environment Variables, lalu Redeploy. Pakai password panjang. Password dicek di server; aplikasi hanya menyimpan token sesi 12 jam yang hilang saat tab ditutup. Di server lokal (`npm run dev`) password uji bawaannya `master-lokal`.
+
+## Contoh nota
+
+Menu **Contoh nota** berisi 4 foto nota simulasi (`samples/`) untuk mencoba OCR: format dua baris, singkatan, satuan dengan tanda @, dan foto redup. Tidak ada yang tersimpan sampai Anda menekan Simpan. Buat ulang dengan `node scripts/gen-samples.js` (butuh `npm i -D sharp`).
 
 ## Pasang di HP (PWA)
 
