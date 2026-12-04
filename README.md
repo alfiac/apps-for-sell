@@ -59,10 +59,9 @@ npm test
 
 ## Deploy (Neon + Vercel), sekali setup
 
-1. **Neon**: buat project di https://neon.tech. Buka **SQL Editor**, tempel isi `db/schema.sql`, lalu Run.
-   Skema aman dijalankan ulang: setiap kali ada versi baru, jalankan lagi file yang sama.
+1. **Neon**: buat project di https://neon.tech, salin **connection string**-nya. Tabel dibuat **otomatis** oleh server saat request pertama (dan diperbarui otomatis setiap ada versi baru), jadi tidak perlu menjalankan SQL manual.
    Salin **connection string** (format `postgresql://...`).
-2. **Vercel**: di https://vercel.com, **Add New → Project**, lalu import repo GitHub ini.
+2. **Vercel**: di https://vercel.com, **Add New → Project**, import repo GitHub ini, pilih Framework Preset **Other** (bukan Next.js), build settings dikosongkan.
 3. **Storage → Create → Blob**, lalu hubungkan ke project. `BLOB_READ_WRITE_TOKEN` akan terisi otomatis.
 4. **Settings → Environment Variables**:
    - `DATABASE_URL` = connection string Neon
@@ -92,6 +91,19 @@ Hasilnya di folder `dataset/`: `images/`, `manifest.jsonl`, dan `tesstrain/` (po
 Sumber data: Neon bila `DATABASE_URL` ada di `.env`, kalau tidak: database lokal `npm run dev` (hentikan server dev dulu).
 
 Agar label benar: di koreksi per baris, ketik **persis seperti tercetak**, termasuk singkatan. Pembetulan nama produk dilakukan di tabel nota, bukan di teks baris.
+
+## Pasang di HP (PWA)
+
+Aplikasi bisa dipasang seperti aplikasi biasa, tanpa toko aplikasi:
+
+- **Android / Chrome / Edge**: tombol **Pasang** muncul di pojok kanan atas, atau menu browser → *Instal aplikasi*.
+- **iPhone / iPad**: di Safari, ketuk **Bagikan** → **Tambahkan ke Layar Utama**.
+
+Setelah dipasang, aplikasi terbuka tanpa tampilan browser, tetap bisa dibuka saat offline, dan mesin OCR tersimpan setelah dipakai sekali.
+
+## Memantau server
+
+`GET /api/health` (tanpa token) menampilkan versi commit yang sedang berjalan, status database, dan apakah penyimpanan foto sudah diatur. Versi juga tampil di tab **Stok → Server**.
 
 ## Keamanan
 

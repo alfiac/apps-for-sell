@@ -71,6 +71,24 @@ async function resetFoto() {
   gtLines = null;
 }
 
+function showFotoCard(show) {
+  $('foto-card').hidden = !show;
+  $('foto-drop').hidden = show;
+}
+// seret dan lepas foto (desktop)
+const drop = $('foto-drop');
+['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('drag'); }));
+['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, () => drop.classList.remove('drag')));
+drop.addEventListener('drop', (e) => {
+  e.preventDefault();
+  const file = e.dataTransfer?.files?.[0];
+  if (!file || !file.type.startsWith('image/')) return;
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  $('foto').files = dt.files;
+  $('foto').dispatchEvent(new Event('change'));
+});
+
 $('foto').addEventListener('change', async (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
@@ -85,8 +103,9 @@ $('foto').addEventListener('change', async (e) => {
     await fotoPut(id, blob);
     foto = { id, url: URL.createObjectURL(blob), width: img.width, height: img.height, bitmap: await createImageBitmap(blob) };
     $('foto-preview').src = foto.url;
-    $('foto-preview').hidden = false;
+    showFotoCard(true);
   } catch (err) {
+    showFotoCard(true);
     $('ocr-status').textContent = 'Foto tidak bisa diproses: ' + err.message;
     return;
   }
@@ -228,6 +247,7 @@ function renderEditor() {
   $('supplier').value = editor.supplier;
   $('tanggal').value = editor.tanggal;
   $('toko-simpan').value = editor.toko;
+  syncSeg();
   $('total-nota').value = editor.totalNota;
 
   $('produk-list').innerHTML = Object.values(db.produk)
@@ -344,7 +364,16 @@ $('btn-tambah-baris').addEventListener('click', addRow);
 
 $('supplier').addEventListener('input', (e) => { editor.supplier = e.target.value; });
 $('tanggal').addEventListener('input', (e) => { editor.tanggal = e.target.value; });
-$('toko-simpan').addEventListener('change', (e) => { editor.toko = e.target.value; });
+$('toko-simpan').addEventListener('change', (e) => { editor.toko = e.target.value; syncSeg(); });
+// tombol Toko A / Toko B mengendalikan select tersembunyi
+function syncSeg() {
+  const v = $('toko-simpan').value;
+  document.querySelectorAll('.seg').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.toko === v)));
+}
+document.querySelectorAll('.seg').forEach((b) => b.addEventListener('click', () => {
+  $('toko-simpan').value = b.dataset.toko;
+  $('toko-simpan').dispatchEvent(new Event('change'));
+}));
 $('total-nota').addEventListener('input', (e) => { editor.totalNota = e.target.value; updateSummary(); });
 $('alasan').addEventListener('input', (e) => { editor.alasan = e.target.value; });
 $('btn-batal-edit').addEventListener('click', () => { editor = null; showTab('data'); });
@@ -388,7 +417,7 @@ $('btn-simpan').addEventListener('click', async () => {
       foto = null; ocrData = null; gtLines = null;
       $('raw').value = '';
       $('foto').value = '';
-      $('foto-preview').hidden = true;
+      showFotoCard(false);
       $('ocr-status').textContent = '';
       renderBaris();
       editor = null;
@@ -465,7 +494,7 @@ function renderData() {
       <td>${esc(p.nama)}</td>
       <td class="num ${s.A < 0 ? 'neg' : ''}">${num(s.A)}</td>
       <td class="num ${s.B < 0 ? 'neg' : ''}">${num(s.B)}</td>
-      <td><button class="small" data-opname="${p.id}">Sesuaikan</button></td>
+      <td><button class="btn small" data-opname="${p.id}">Sesuaikan</button></td>
     </tr>`;
   }).join('') || '<tr><td colspan="4" class="muted">Belum ada produk</td></tr>';
 
@@ -488,8 +517,8 @@ function renderData() {
         ${r.totalNota != null && Math.abs(r.totalNota - r.total) >= 1 ? `<span class="chip bad">selisih nota ${rp(Math.abs(r.totalNota - r.total))}</span>` : ''}
       </div>
       <div class="actions">
-        <button class="small" data-edit="${r.id}">Edit</button>
-        ${r.revisi && !r.lokal ? `<button class="small" data-revisi="${r.id}">Lihat revisi (${r.revisi})</button>` : ''}
+        <button class="btn small" data-edit="${r.id}">Edit</button>
+        ${r.revisi && !r.lokal ? `<button class="btn small" data-revisi="${r.id}">Lihat revisi (${r.revisi})</button>` : ''}
         ${r.fotoUrl ? `<a href="${esc(r.fotoUrl)}" target="_blank" rel="noopener">lihat nota</a>` : ''}
       </div>
     </li>`).join('') || '<li class="muted">Belum ada pembelian</li>';
@@ -595,6 +624,41 @@ $('opname-form').addEventListener('submit', (e) => {
   }
 });
 
+// ---------- PWA: bisa dipasang seperti aplikasi ----------
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let installEvent = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installEvent = e;
+  if (!standalone) $('btn-pasang').hidden = false;
+});
+$('btn-pasang').addEventListener('click', async () => {
+  if (!installEvent) return;
+  installEvent.prompt();
+  await installEvent.userChoice.catch(() => {});
+  installEvent = null;
+  $('btn-pasang').hidden = true;
+});
+window.addEventListener('appinstalled', () => { $('btn-pasang').hidden = true; });
+// iPhone/iPad tidak punya tombol pasang otomatis: tampilkan petunjuk sekali
+const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let hintClosed = false;
+try { hintClosed = localStorage.getItem('kulak-ios-hint') === '1'; } catch { /* abaikan */ }
+if (isIos && !standalone && !hintClosed) $('ios-hint').hidden = false;
+$('btn-tutup-hint').addEventListener('click', () => {
+  $('ios-hint').hidden = true;
+  try { localStorage.setItem('kulak-ios-hint', '1'); } catch { /* abaikan */ }
+});
+
+// versi yang sedang berjalan (untuk memastikan update sudah masuk)
+fetch('/api/health').then((r) => r.json()).then((h) => {
+  $('app-versi').textContent = `Versi ${h.commit} · database ${h.db}${h.blob ? '' : ' · penyimpanan foto belum diatur'}`;
+}).catch(() => { $('app-versi').textContent = 'Server tidak terjangkau (offline).'; });
+
 renderBaris();
+showFotoCard(false);
 showTab('input');
 runSync();

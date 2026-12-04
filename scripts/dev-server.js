@@ -9,6 +9,7 @@ import { extname, join, normalize, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { makeHandlers } from '../server/handlers.js';
+import { makeEnsureSchema, SCHEMA_HASH } from '../server/migrate.js';
 
 const root = resolve(new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
 const dataDir = join(root, '.data');
@@ -16,7 +17,6 @@ const fotoDir = join(dataDir, 'foto');
 await mkdir(fotoDir, { recursive: true });
 
 const pg = new PGlite(join(dataDir, 'pg'));
-await pg.exec(await readFile(join(root, 'db/schema.sql'), 'utf8'));
 const q = async (text, params = []) => (await pg.query(text, params)).rows;
 
 const handlers = makeHandlers({
@@ -27,6 +27,9 @@ const handlers = makeHandlers({
     return { url: `/dev-foto/${name}` };
   },
   env: { APP_TOKEN: process.env.APP_TOKEN ?? '' },
+  ensureSchema: makeEnsureSchema(() => q),
+  schemaHash: SCHEMA_HASH,
+  blobReady: true,
 });
 
 const routes = {
@@ -36,8 +39,9 @@ const routes = {
   'POST /api/pembelian-edit': handlers.postEdit,
   'POST /api/opname': handlers.postOpname,
   'GET /api/revisi': handlers.getRevisiHandler,
+  'GET /api/health': handlers.healthHandler,
 };
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml' };
 
 http.createServer(async (req, res) => {
   try {
