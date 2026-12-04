@@ -2,10 +2,11 @@
 
 Aplikasi input belanja / kulak:
 
-1. **Foto / scan** nota → OCR di perangkat (tesseract.js)
+1. **Foto / scan** nota → OCR di perangkat (tesseract.js) → **koreksi teks per baris** dengan potongan gambar setiap baris (ketik persis seperti tercetak)
 2. **Tabel nota editable**: cocokkan baris per baris dengan foto, baris salah ditandai merah, total hitungan dibandingkan dengan total di nota. Pilih simpan ke **Toko A** atau **Toko B**
-3. **Edit setelah tersimpan** (wajib alasan, stok disesuaikan sebesar selisih, revisi dicatat) dan **stock opname** (set stok ke hasil hitung fisik, wajib alasan)
-4. **Sinkron** ke server (Neon Postgres + foto di Vercel Blob) saat online
+3. **Kamus alias**: nama di nota yang pernah dibetulkan (mis. `KOPI KPL API` → Kopi Kapal Api) otomatis dipetakan di nota berikutnya, plus saran produk yang mirip. Baris TOTAL terbaca otomatis sebagai total nota.
+4. **Edit setelah tersimpan** (wajib alasan, stok disesuaikan sebesar selisih, revisi dicatat) dan **stock opname** (set stok ke hasil hitung fisik, wajib alasan)
+5. **Sinkron** ke server (Neon Postgres + foto di Vercel Blob) saat online
 
 Data selalu disimpan dulu di perangkat, jadi scan dan input tetap jalan tanpa internet. Antrean dikirim otomatis saat online.
 
@@ -19,6 +20,7 @@ Vercel  ── /api/pembelian  (POST, simpan pembelian)
         ── /api/foto       (POST, upload foto nota)  ──► Vercel Blob
         ── /api/pembelian-edit (POST, edit + catat revisi)
         ── /api/opname     (POST, penyesuaian stok)
+        ── /api/revisi     (GET, isi sebelum/sesudah setiap edit)
         ── /api/state      (GET, stok + riwayat)
      │
      ▼
@@ -34,6 +36,9 @@ Neon Postgres: toko, produk, stok, pembelian, pembelian_item
 | `pembelian_item` | produk, nama di nota, qty, harga |
 | `pembelian_revisi` | isi sebelum dan sesudah setiap edit, alasan |
 | `stok_opname` | produk, toko, stok sebelum, sesudah, alasan |
+| `alias_produk` | nama di nota → produk, dipelajari dari koreksi |
+
+Kolom dataset di `pembelian`: `ocr` (hasil OCR murni + posisi setiap baris) dan `ocr_gt` (teks koreksi manusia, sejajar dengan baris OCR). `pembelian_item.teks_nota` menyimpan nama barang persis seperti di nota.
 
 `client_id` unik membuat sinkron aman diulang: pembelian yang terkirim dua kali tidak menggandakan stok.
 
@@ -66,6 +71,27 @@ npm test
 6. Buka aplikasi, masuk ke tab **Data**, isi **Token aplikasi** dengan nilai `APP_TOKEN`.
 
 Alternatif untuk langkah 1: isi `.env` (lihat `.env.example`) lalu jalankan `npm run migrate`.
+
+## Dataset OCR
+
+Setiap nota yang difoto dan dikoreksi per baris otomatis menjadi data training:
+
+- foto resolusi tinggi (sisi terpanjang hingga 3000 px)
+- hasil OCR murni + posisi (bbox) setiap baris + tingkat keyakinan
+- teks yang benar menurut koreksi Anda, per baris
+
+Ekspor:
+
+```powershell
+npm i -D sharp
+npm run export-dataset
+```
+
+Hasilnya di folder `dataset/`: `images/`, `manifest.jsonl`, dan `tesstrain/` (potongan per baris `.png` + `.gt.txt`, format untuk melatih tesseract). Skrip juga menampilkan **CER** (persentase karakter yang salah dibaca OCR saat ini) sebagai patokan sebelum dan sesudah training.
+
+Sumber data: Neon bila `DATABASE_URL` ada di `.env`, kalau tidak: database lokal `npm run dev` (hentikan server dev dulu).
+
+Agar label benar: di koreksi per baris, ketik **persis seperti tercetak**, termasuk singkatan. Pembetulan nama produk dilakukan di tabel nota, bukan di teks baris.
 
 ## Keamanan
 

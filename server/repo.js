@@ -9,12 +9,12 @@
 // - stok toko terpilih bertambah, toko lain dipastikan punya baris (qty 0)
 const SAVE_SQL = `
 WITH it AS (
-  SELECT x.nama, x.key, x.qty, x.harga, x.urut
-  FROM jsonb_to_recordset($8::jsonb) AS x(nama text, key text, qty numeric, harga numeric, urut int)
+  SELECT x.nama, x.key, x.qty, x.harga, x.urut, COALESCE(x.teks, x.nama) AS teks, COALESCE(x.teks_key, x.key) AS teks_key
+  FROM jsonb_to_recordset($8::jsonb) AS x(nama text, key text, qty numeric, harga numeric, urut int, teks text, teks_key text)
 ),
 p AS (
-  INSERT INTO pembelian (client_id, tanggal, supplier, toko_kode, total, foto_url, raw_text, total_nota)
-  VALUES ($1, $2::date, $3, $4, $5, $6, $7, $9)
+  INSERT INTO pembelian (client_id, tanggal, supplier, toko_kode, total, foto_url, raw_text, total_nota, ocr, ocr_gt)
+  VALUES ($1, $2::date, $3, $4, $5, $6, $7, $9, $10::jsonb, $11::jsonb)
   ON CONFLICT (client_id) DO NOTHING
   RETURNING id
 ),
@@ -37,11 +37,20 @@ st AS (
   RETURNING produk_id
 ),
 ins AS (
-  INSERT INTO pembelian_item (pembelian_id, produk_id, nama, qty, harga)
-  SELECT p.id, prod.id, it.nama, it.qty, it.harga
+  INSERT INTO pembelian_item (pembelian_id, produk_id, nama, qty, harga, teks_nota)
+  SELECT p.id, prod.id, it.nama, it.qty, it.harga, it.teks
   FROM it JOIN prod USING (key) CROSS JOIN p
   ORDER BY it.urut
   RETURNING id
+),
+al AS (
+  INSERT INTO alias_produk (alias_key, produk_id)
+  SELECT DISTINCT ON (it.teks_key) it.teks_key, prod.id
+  FROM it JOIN prod USING (key)
+  WHERE it.teks_key <> it.key AND it.teks_key <> '' AND EXISTS (SELECT 1 FROM p)
+  ORDER BY it.teks_key, it.urut
+  ON CONFLICT (alias_key) DO UPDATE SET produk_id = EXCLUDED.produk_id, jumlah = alias_produk.jumlah + 1, diubah_pada = now()
+  RETURNING alias_key
 )
 SELECT
   (SELECT id FROM p) AS pembelian_id,
@@ -50,9 +59,10 @@ SELECT
 `;
 
 export async function savePembelian(q, v) {
-  const items = v.items.map((it, urut) => ({ ...it, urut }));
+  const items = v.items.map((it, urut) => ({ ...it, teks_key: it.teksKey ?? it.key, urut }));
   const rows = await q(SAVE_SQL, [
     v.clientId, v.tanggal, v.supplier, v.tokoSimpan, v.total, v.fotoUrl, v.rawText, JSON.stringify(items), v.totalNota ?? null,
+    v.ocr ? JSON.stringify(v.ocr) : null, v.ocrGt ? JSON.stringify(v.ocrGt) : null,
   ]);
   const r = rows[0];
   if (r.pembelian_id == null) {
@@ -75,7 +85,7 @@ rv AS (
     (SELECT jsonb_build_object(
         'tanggal', to_char(b.tanggal, 'YYYY-MM-DD'), 'supplier', b.supplier, 'toko', b.toko_kode,
         'total', b.total, 'total_nota', b.total_nota,
-        'items', COALESCE((SELECT jsonb_agg(jsonb_build_object('nama', i.nama, 'qty', i.qty, 'harga', i.harga) ORDER BY i.id)
+        'items', COALESCE((SELECT jsonb_agg(jsonb_build_object('nama', i.nama, 'teks', i.teks_nota, 'qty', i.qty, 'harga', i.harga) ORDER BY i.id)
                            FROM pembelian_item i WHERE i.pembelian_id = b.id), '[]'::jsonb))
      FROM pembelian b WHERE b.id = cur.id),
     $9::jsonb
@@ -84,8 +94,8 @@ rv AS (
   RETURNING id
 ),
 it AS (
-  SELECT x.nama, x.key, x.qty, x.harga, x.urut
-  FROM jsonb_to_recordset($8::jsonb) AS x(nama text, key text, qty numeric, harga numeric, urut int)
+  SELECT x.nama, x.key, x.qty, x.harga, x.urut, COALESCE(x.teks, x.nama) AS teks, COALESCE(x.teks_key, x.key) AS teks_key
+  FROM jsonb_to_recordset($8::jsonb) AS x(nama text, key text, qty numeric, harga numeric, urut int, teks text, teks_key text)
 ),
 prod AS (
   INSERT INTO produk (nama, key)
@@ -118,8 +128,8 @@ del AS (
   RETURNING id
 ),
 ins AS (
-  INSERT INTO pembelian_item (pembelian_id, produk_id, nama, qty, harga)
-  SELECT cur.id, prod.id, it.nama, it.qty, it.harga
+  INSERT INTO pembelian_item (pembelian_id, produk_id, nama, qty, harga, teks_nota)
+  SELECT cur.id, prod.id, it.nama, it.qty, it.harga, it.teks
   FROM it JOIN prod USING (key) CROSS JOIN cur
   WHERE EXISTS (SELECT 1 FROM rv)
   ORDER BY it.urut
@@ -129,6 +139,15 @@ upd AS (
   UPDATE pembelian SET tanggal = $4::date, supplier = $5, toko_kode = $6, total = $7, total_nota = $10, diubah_pada = now()
   WHERE id IN (SELECT id FROM cur) AND EXISTS (SELECT 1 FROM rv)
   RETURNING id
+),
+al AS (
+  INSERT INTO alias_produk (alias_key, produk_id)
+  SELECT DISTINCT ON (it.teks_key) it.teks_key, prod.id
+  FROM it JOIN prod USING (key)
+  WHERE it.teks_key <> it.key AND it.teks_key <> '' AND EXISTS (SELECT 1 FROM rv)
+  ORDER BY it.teks_key, it.urut
+  ON CONFLICT (alias_key) DO UPDATE SET produk_id = EXCLUDED.produk_id, jumlah = alias_produk.jumlah + 1, diubah_pada = now()
+  RETURNING alias_key
 )
 SELECT
   (SELECT id FROM cur) AS pembelian_id,
@@ -137,10 +156,10 @@ SELECT
 `;
 
 export async function editPembelian(q, v) {
-  const items = v.items.map((it, urut) => ({ ...it, urut }));
+  const items = v.items.map((it, urut) => ({ ...it, teks_key: it.teksKey ?? it.key, urut }));
   const sesudah = {
     tanggal: v.tanggal, supplier: v.supplier, toko: v.tokoSimpan, total: v.total, total_nota: v.totalNota ?? null,
-    items: v.items.map(({ nama, qty, harga }) => ({ nama, qty, harga })),
+    items: v.items.map(({ nama, teks, qty, harga }) => ({ nama, teks, qty, harga })),
   };
   const rows = await q(EDIT_SQL, [
     v.pembelianId, v.clientId, v.alasan, v.tanggal, v.supplier, v.tokoSimpan, v.total,
@@ -207,7 +226,7 @@ export async function getState(q, { limit = 200 } = {}) {
            b.total_nota, b.foto_url,
            (SELECT count(*) FROM pembelian_revisi r WHERE r.pembelian_id = b.id) AS jumlah_revisi,
            COALESCE(json_agg(json_build_object(
-             'produk_id', i.produk_id, 'nama', i.nama, 'qty', i.qty, 'harga', i.harga
+             'produk_id', i.produk_id, 'nama', i.nama, 'teks_nota', i.teks_nota, 'qty', i.qty, 'harga', i.harga
            ) ORDER BY i.id) FILTER (WHERE i.id IS NOT NULL), '[]') AS items
     FROM (SELECT * FROM pembelian ORDER BY tanggal DESC, id DESC LIMIT $1) b
     LEFT JOIN pembelian_item i ON i.pembelian_id = b.id
@@ -221,5 +240,19 @@ export async function getState(q, { limit = 200 } = {}) {
     ORDER BY o.dibuat_pada DESC, o.id DESC
     LIMIT 50
   `);
-  return { produk, pembelian, opname };
+  const alias = await q(`
+    SELECT a.alias_key, p.nama FROM alias_produk a JOIN produk p ON p.id = a.produk_id
+    ORDER BY a.jumlah DESC LIMIT 2000
+  `);
+  return { produk, pembelian, opname, alias };
+}
+
+// Riwayat edit satu pembelian, terbaru dulu.
+export async function getRevisi(q, pembelianId) {
+  return q(`
+    SELECT id, alasan, sebelum, sesudah,
+           to_char(dibuat_pada AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS waktu
+    FROM pembelian_revisi WHERE pembelian_id = $1
+    ORDER BY dibuat_pada DESC, id DESC
+  `, [pembelianId]);
 }

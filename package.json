@@ -1,6 +1,6 @@
 {
   "name": "kulak-app",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Input belanja/kulak: foto -> OCR offline -> koreksi -> mapping ke tabel pembelian & stok (toko A/B)",
   "type": "module",
@@ -8,7 +8,8 @@
     "test": "node --test test/*.test.js",
     "start": "npx --yes serve -l 5173 .",
     "migrate": "node --env-file-if-exists=.env scripts/migrate.js",
-    "dev": "node scripts/dev-server.js"
+    "dev": "node scripts/dev-server.js",
+    "export-dataset": "node --env-file-if-exists=.env scripts/export-dataset.js"
   },
   "dependencies": {
     "@neondatabase/serverless": "1.2.2",

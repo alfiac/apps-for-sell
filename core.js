@@ -216,9 +216,11 @@ export function summarizeRows(rows, totalNotaStr) {
 // ---------- Sinkron ke server ----------
 
 // Payload POST /api/pembelian. Dibuat di perangkat saat pembelian disimpan.
-export function buildPayload({ clientId, tanggal, supplier, tokoSimpan, items, rawText, fotoId, totalNota }) {
+export function buildPayload({ clientId, tanggal, supplier, tokoSimpan, items, rawText, fotoId, totalNota, ocr, ocrGt }) {
   return {
     type: 'pembelian',
+    ocr: ocr ?? null,
+    ocrGt: ocrGt ?? null,
     clientId,
     tanggal,
     supplier: String(supplier ?? '').trim(),
@@ -227,7 +229,7 @@ export function buildPayload({ clientId, tanggal, supplier, tokoSimpan, items, r
     totalNota: totalNota ?? null,
     fotoId: fotoId ?? null,
     fotoUrl: null,
-    items: items.map((it) => ({ nama: String(it.nama).trim(), qty: it.qty, harga: it.harga })),
+    items: items.map((it) => ({ nama: String(it.nama).trim(), teks: String(it.teks ?? it.nama).trim(), qty: it.qty, harga: it.harga })),
   };
 }
 
@@ -242,7 +244,7 @@ export function buildEditPayload({ clientId, pembelianId, tanggal, supplier, tok
     tokoSimpan,
     alasan: String(alasan ?? '').trim(),
     totalNota: totalNota ?? null,
-    items: items.map((it) => ({ nama: String(it.nama).trim(), qty: it.qty, harga: it.harga })),
+    items: items.map((it) => ({ nama: String(it.nama).trim(), teks: String(it.teks ?? it.nama).trim(), qty: it.qty, harga: it.harga })),
   };
 }
 
@@ -270,7 +272,8 @@ function validateCommon(body) {
     if (!nama || nama.length > 200) return fail(`Item ${i + 1}: nama tidak valid.`);
     if (!Number.isFinite(qty) || qty <= 0) return fail(`Item ${i + 1}: qty harus > 0.`);
     if (!Number.isFinite(harga) || harga < 0) return fail(`Item ${i + 1}: harga tidak valid.`);
-    clean.push({ nama, key: normKey(nama), qty, harga });
+    const teks = String(it?.teks ?? '').trim().slice(0, 200) || nama;
+    clean.push({ nama, key: normKey(nama), qty, harga, teks, teksKey: normKey(teks) });
   }
   return {
     ok: true,
@@ -294,6 +297,10 @@ export function validatePayload(body) {
   if (fotoUrl != null && (typeof fotoUrl !== 'string' || !/^(https:\/\/|\/dev-foto\/)/.test(fotoUrl))) return fail('fotoUrl tidak valid.');
   v.value.fotoUrl = fotoUrl ?? null;
   v.value.rawText = String(rawText ?? '').slice(0, 20000);
+  const ocrErr = checkOcr(body.ocr ?? null, body.ocrGt ?? null);
+  if (ocrErr) return fail(ocrErr);
+  v.value.ocr = body.ocr ?? null;
+  v.value.ocrGt = body.ocrGt ?? null;
   return v;
 }
 
@@ -347,7 +354,7 @@ export function fromServerState(state) {
       fotoUrl: r.foto_url ?? null,
       revisi: Number(r.jumlah_revisi ?? 0),
       items: (r.items ?? []).map((it) => ({
-        produkId: Number(it.produk_id), nama: it.nama, qty: Number(it.qty), harga: Number(it.harga),
+        produkId: Number(it.produk_id), nama: it.nama, teks: it.teks_nota ?? it.nama, qty: Number(it.qty), harga: Number(it.harga),
       })),
     });
     maxId = Math.max(maxId, id);
@@ -357,6 +364,120 @@ export function fromServerState(state) {
     nama: o.nama, tokoKode: o.toko_kode, sebelum: Number(o.qty_sebelum), sesudah: Number(o.qty_sesudah),
     alasan: o.alasan, waktu: o.dibuat_pada,
   }));
+  db.alias = Object.fromEntries((state.alias ?? []).map((a) => [a.alias_key, a.nama]));
   db.nextId = maxId + 1;
   return db;
+}
+
+// ---------- v0.4: baris nota, alias, kemiripan, dataset ----------
+
+// Baris yang bukan barang (total, pembayaran, kasir, dsb.)
+const NON_ITEM = /\b(sub\s*total|grand\s*total|total|tunai|cash|kembali(an)?|bayar|ppn|pajak|diskon|disc|kasir|tanggal|tgl|jam|terima\s*kasih|npwp|telp|hp|wa|struk|no\.?\s*nota|jl|jln|jalan|alamat)\b/i;
+
+export function isNonItemLine(line) {
+  return NON_ITEM.test(String(line ?? ''));
+}
+
+// Total di nota: baris "TOTAL ..." / "GRAND TOTAL ..." (bukan subtotal), angka terakhir di baris itu.
+export function detectTotal(lines) {
+  let found = null;
+  for (const raw of lines) {
+    const s = String(raw ?? '');
+    if (!/\b(grand\s*)?total\b/i.test(s) || /\bsub\s*total\b/i.test(s)) continue;
+    const nums = s.match(/\d[\d.,]*/g);
+    if (!nums) continue;
+    const n = parseAngka(nums[nums.length - 1]);
+    if (Number.isFinite(n) && n > 0) found = n;
+  }
+  return found;
+}
+
+// Kemiripan 0..1 berbasis jarak Levenshtein pada key.
+export function similarity(a, b) {
+  const s = normKey(a);
+  const t = normKey(b);
+  if (!s.length && !t.length) return 1;
+  if (s === t) return 1;
+  const prev = Array.from({ length: t.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= s.length; i++) {
+    let diag = prev[0];
+    prev[0] = i;
+    for (let j = 1; j <= t.length; j++) {
+      const tmp = prev[j];
+      prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, diag + (s[i - 1] === t[j - 1] ? 0 : 1));
+      diag = tmp;
+    }
+  }
+  return 1 - prev[t.length] / Math.max(s.length, t.length);
+}
+
+// Produk paling mirip (selain yang persis sama). null jika tidak ada yang cukup mirip.
+export function bestMatch(nama, produkList, min = 0.7) {
+  const key = normKey(nama);
+  let best = null;
+  for (const p of produkList) {
+    if (p.key === key) return null; // sudah produk yang ada
+    const score = similarity(nama, p.nama);
+    if (score >= min && (!best || score > best.score)) best = { nama: p.nama, score };
+  }
+  return best;
+}
+
+// Baris teks nota -> baris tabel. Baris bukan barang dilewati.
+// alias: { [aliasKey]: namaProduk } — nama di nota yang sudah pernah dipetakan ke produk.
+export function rowsFromLines(lines, alias = {}) {
+  const rows = [];
+  for (const raw of lines) {
+    const p = parseLine(raw);
+    if (!p) continue;
+    if (isNonItemLine(p.raw)) continue;
+    // baris tak terbaca tetap ditampilkan bila mirip barang: ada huruf dan minimal dua angka (qty dan harga)
+    if (p.error && !(/[a-z]/i.test(p.raw) && (p.raw.match(/\d+/g) ?? []).length >= 2)) continue;
+    const teks = p.error ? p.raw : p.nama;
+    const mapped = alias[normKey(teks)];
+    rows.push({
+      teks,
+      nama: mapped ?? teks,
+      qty: p.qty == null ? '' : String(p.qty),
+      harga: p.harga == null ? '' : String(p.harga),
+    });
+  }
+  return rows;
+}
+
+// Perbandingan item sebelum vs sesudah edit, untuk tampilan revisi.
+// Dicocokkan lewat nama (key). Hasil: [{ status: 'sama'|'ubah'|'tambah'|'hapus', sebelum, sesudah }]
+export function diffItems(before = [], after = []) {
+  const left = before.map((it) => ({ ...it, _k: normKey(it.nama), _used: false }));
+  const out = [];
+  for (const b of after) {
+    const k = normKey(b.nama);
+    const tk = b.teks ? normKey(b.teks) : null;
+    // cocokkan lewat nama produk; bila nama diganti, cocokkan lewat teks yang sama di nota
+    const a = left.find((x) => !x._used && x._k === k)
+      ?? (tk ? left.find((x) => !x._used && x.teks && normKey(x.teks) === tk) : undefined);
+    if (!a) { out.push({ status: 'tambah', sebelum: null, sesudah: b }); continue; }
+    a._used = true;
+    const same = Number(a.qty) === Number(b.qty) && Number(a.harga) === Number(b.harga) && a.nama === b.nama;
+    out.push({ status: same ? 'sama' : 'ubah', sebelum: strip(a), sesudah: b });
+  }
+  for (const a of left) if (!a._used) out.push({ status: 'hapus', sebelum: strip(a), sesudah: null });
+  return out;
+}
+function strip({ _k, _used, ...rest }) { return rest; }
+
+// Validasi data OCR untuk dataset. Mengembalikan pesan error atau null.
+export function checkOcr(ocr, gt) {
+  if (ocr == null && gt == null) return null;
+  if (!ocr || typeof ocr !== 'object' || !Array.isArray(ocr.lines)) return 'ocr tidak valid.';
+  if (ocr.lines.length > 400) return 'ocr terlalu banyak baris.';
+  for (const l of ocr.lines) {
+    if (typeof l?.text !== 'string' || l.text.length > 500) return 'ocr: teks baris tidak valid.';
+    if (!Array.isArray(l.bbox) || l.bbox.length !== 4 || !l.bbox.every(Number.isFinite)) return 'ocr: bbox tidak valid.';
+  }
+  if (gt != null) {
+    if (!Array.isArray(gt) || gt.length !== ocr.lines.length) return 'ocr_gt harus sejajar dengan baris OCR.';
+    for (const g of gt) if (typeof g?.text !== 'string' || g.text.length > 500) return 'ocr_gt: teks tidak valid.';
+  }
+  return null;
 }

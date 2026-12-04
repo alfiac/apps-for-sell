@@ -2,13 +2,16 @@ import {
   emptyDb, ensureStok, normKey,
   applyPurchase, applyEdit, applyOpname,
   buildPayload, buildEditPayload, buildOpnamePayload,
-  validateRow, rowToItem, rowsFromText, rowsFromItems, summarizeRows, parseAngka,
+  validateRow, rowsFromLines, summarizeRows, parseAngka,
+  detectTotal, bestMatch, diffItems,
 } from './core.js';
-import { fotoPut, fotoGet, fotoDel, compressImage } from './idb.js';
+import { fotoPut, fotoGet, fotoDel, prepareImage } from './idb.js';
 import { syncNow } from './sync.js';
 
 const STORAGE_KEY = 'kulak-db-v1';
 const TOKEN_KEY = 'kulak-token';
+const OCR_ENGINE = 'tesseract.js@5.1.1';
+const OCR_LANG = 'ind+eng';
 
 // ---------- penyimpanan lokal (localStorage dibungkus try/catch) ----------
 function loadDb() {
@@ -18,9 +21,10 @@ function loadDb() {
     for (const pid of Object.keys(db.produk ?? {})) ensureStok(db, pid);
     db.outbox ??= [];
     db.opname ??= [];
+    db.alias ??= {};
     return db;
   } catch {
-    return { ...emptyDb(), outbox: [], opname: [] };
+    return { ...emptyDb(), outbox: [], opname: [], alias: {} };
   }
 }
 function saveDb() {
@@ -34,8 +38,11 @@ const getToken = () => { try { return localStorage.getItem(TOKEN_KEY) ?? ''; } c
 const setToken = (t) => { try { localStorage.setItem(TOKEN_KEY, t); } catch { /* abaikan */ } };
 
 let db = loadDb();
-let currentFotoId = null;
-let currentFotoUrl = null; // object URL foto yang baru dipilih (untuk ditampilkan di samping tabel)
+
+// Foto + OCR untuk nota yang sedang diinput
+let foto = null; // { id, url (object URL), width, height, bitmap }
+let ocrData = null; // { engine, lang, width, height, text, lines: [{ text, conf, bbox }] }
+let gtLines = null; // [{ text, abaikan }] sejajar dengan ocrData.lines
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,6 +50,7 @@ const rp = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
 const num = (n) => Number(n || 0).toLocaleString('id-ID');
 const today = () => new Date().toISOString().slice(0, 10);
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+const authHeaders = () => (getToken() ? { 'x-app-token': getToken() } : {});
 
 // ---------- navigasi tab ----------
 function showTab(name) {
@@ -53,56 +61,132 @@ function showTab(name) {
 }
 document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
-// ---------- 1. FOTO + OCR ----------
+// ---------- 1. FOTO + OCR + koreksi per baris ----------
+async function resetFoto() {
+  if (foto?.id) await fotoDel(foto.id).catch(() => {});
+  if (foto?.url) URL.revokeObjectURL(foto.url);
+  foto?.bitmap?.close?.();
+  foto = null;
+  ocrData = null;
+  gtLines = null;
+}
+
 $('foto').addEventListener('change', async (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
+  await resetFoto();
+  renderBaris();
 
+  let blob;
   try {
-    const small = await compressImage(file);
-    if (currentFotoId) await fotoDel(currentFotoId).catch(() => {});
-    currentFotoId = newId();
-    await fotoPut(currentFotoId, small);
-    if (currentFotoUrl) URL.revokeObjectURL(currentFotoUrl);
-    currentFotoUrl = URL.createObjectURL(small);
-    $('foto-preview').src = currentFotoUrl;
+    const img = await prepareImage(file);
+    blob = img.blob;
+    const id = newId();
+    await fotoPut(id, blob);
+    foto = { id, url: URL.createObjectURL(blob), width: img.width, height: img.height, bitmap: await createImageBitmap(blob) };
+    $('foto-preview').src = foto.url;
     $('foto-preview').hidden = false;
   } catch (err) {
-    currentFotoId = null;
-    $('ocr-status').textContent = 'Foto tidak bisa disimpan: ' + err.message;
+    $('ocr-status').textContent = 'Foto tidak bisa diproses: ' + err.message;
+    return;
   }
 
   if (!window.Tesseract) {
-    $('ocr-status').textContent = 'Mesin OCR belum termuat (perlu internet sekali untuk unduh). Ketik atau tempel teks, atau isi langsung di tabel.';
+    $('ocr-status').textContent = 'Mesin OCR belum termuat (perlu internet sekali untuk unduh). Ketik teks nota di bawah, atau isi langsung di tabel.';
     return;
   }
   $('ocr-status').textContent = 'Membaca foto… (pertama kali bisa lama)';
   try {
-    const { data } = await window.Tesseract.recognize(file, 'ind+eng', {
+    // OCR pada foto yang disimpan, supaya posisi baris cocok untuk dataset
+    const { data } = await window.Tesseract.recognize(blob, OCR_LANG, {
       logger: (m) => {
         if (m.status === 'recognizing text') $('ocr-status').textContent = `Membaca foto… ${Math.round(m.progress * 100)}%`;
       },
     });
-    $('raw').value = data.text.trim();
-    $('ocr-status').textContent = 'Selesai. Lanjutkan ke tabel nota untuk dicek dan dikoreksi.';
+    const lines = (data.lines ?? [])
+      .map((l) => ({
+        text: l.text.replace(/\s+/g, ' ').trim(),
+        conf: Math.round(l.confidence ?? 0),
+        bbox: [l.bbox.x0, l.bbox.y0, l.bbox.x1, l.bbox.y1].map(Math.round),
+      }))
+      .filter((l) => l.text);
+    ocrData = { engine: OCR_ENGINE, lang: OCR_LANG, width: foto.width, height: foto.height, text: data.text, lines };
+    gtLines = lines.map((l) => ({ text: l.text, abaikan: false }));
+    $('ocr-status').textContent = lines.length
+      ? `Terbaca ${lines.length} baris. Cocokkan setiap baris dengan potongan gambarnya.`
+      : 'Tidak ada teks terbaca. Ketik teks nota di bawah, atau isi langsung di tabel.';
+    renderBaris();
   } catch (err) {
-    $('ocr-status').textContent = 'OCR gagal: ' + err.message + '. Ketik teks atau isi langsung di tabel.';
+    $('ocr-status').textContent = 'OCR gagal: ' + err.message + '. Ketik teks nota di bawah, atau isi langsung di tabel.';
   }
 });
 
-$('btn-ke-nota').addEventListener('click', () => {
-  const rows = rowsFromText($('raw').value);
-  openEditorNew(rows.length ? rows : [blankRow()]);
+function renderBaris() {
+  const ocrMode = !!(ocrData && ocrData.lines.length);
+  $('baris-wrap').hidden = !ocrMode;
+  $('manual-wrap').hidden = ocrMode;
+  const list = $('baris-list');
+  if (!ocrMode) { list.innerHTML = ''; return; }
+  list.innerHTML = ocrData.lines.map((l, i) => `
+    <li data-i="${i}" class="${gtLines[i].abaikan ? 'ignored' : ''}">
+      <canvas data-crop="${i}" aria-label="Potongan gambar baris ${i + 1}"></canvas>
+      <div class="baris-row">
+        <input type="text" data-gt="${i}" value="${esc(gtLines[i].text)}" aria-label="Teks baris ${i + 1}" />
+        <label class="abaikan"><input type="checkbox" data-abaikan="${i}" ${gtLines[i].abaikan ? 'checked' : ''} /> abaikan</label>
+      </div>
+      <span class="ocr-asli">OCR: ${esc(l.text)} · yakin ${l.conf}%</span>
+    </li>`).join('');
+  // gambar potongan baris dari foto
+  list.querySelectorAll('canvas[data-crop]').forEach((cv) => {
+    const [x0, y0, x1, y1] = ocrData.lines[Number(cv.dataset.crop)].bbox;
+    const pad = 4;
+    const sx = Math.max(0, x0 - pad);
+    const sy = Math.max(0, y0 - pad);
+    const sw = Math.min(foto.width - sx, x1 - x0 + pad * 2);
+    const sh = Math.min(foto.height - sy, y1 - y0 + pad * 2);
+    const scale = Math.min(1, 700 / sw);
+    cv.width = Math.max(1, Math.round(sw * scale));
+    cv.height = Math.max(1, Math.round(sh * scale));
+    if (foto.bitmap) cv.getContext('2d').drawImage(foto.bitmap, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+  });
+}
+
+$('baris-list').addEventListener('input', (e) => {
+  const i = e.target.dataset.gt;
+  if (i != null) gtLines[Number(i)].text = e.target.value;
 });
-$('btn-nota-kosong').addEventListener('click', () => openEditorNew([blankRow(), blankRow(), blankRow()]));
+$('baris-list').addEventListener('change', (e) => {
+  const i = e.target.dataset.abaikan;
+  if (i == null) return;
+  gtLines[Number(i)].abaikan = e.target.checked;
+  e.target.closest('li').classList.toggle('ignored', e.target.checked);
+});
+
+// Teks nota yang dipakai untuk membangun tabel
+function notaLines() {
+  if (ocrData && ocrData.lines.length) return gtLines.filter((g) => !g.abaikan).map((g) => g.text);
+  return $('raw').value.split(/\r?\n/);
+}
+
+$('btn-ke-nota').addEventListener('click', () => {
+  const lines = notaLines();
+  const rows = rowsFromLines(lines, db.alias);
+  const total = detectTotal(lines);
+  openEditorNew(rows.length ? rows : [blankRow()], total);
+});
+$('btn-nota-kosong').addEventListener('click', () => openEditorNew([blankRow(), blankRow(), blankRow()], null));
 
 // ---------- 2. NOTA: tabel editable ----------
 // mode 'baru' = pembelian baru, mode 'edit' = mengubah pembelian yang sudah tersimpan
 let editor = null;
-const blankRow = () => ({ nama: '', qty: '', harga: '' });
+const blankRow = () => ({ teks: '', nama: '', qty: '', harga: '' });
+const rowToItem = (row) => {
+  const nama = String(row.nama).trim();
+  return { nama, teks: String(row.teks ?? '').trim() || nama, qty: parseAngka(row.qty, { desimal: true }), harga: parseAngka(row.harga) };
+};
 
-function openEditorNew(rows) {
-  editor = { mode: 'baru', recId: null, rows, supplier: '', tanggal: today(), toko: 'A', totalNota: '', alasan: '' };
+function openEditorNew(rows, totalNota) {
+  editor = { mode: 'baru', recId: null, rows, supplier: '', tanggal: today(), toko: 'A', totalNota: totalNota ? String(totalNota) : '', alasan: '' };
   showTab('nota');
 }
 
@@ -110,7 +194,7 @@ function openEditorEdit(rec) {
   editor = {
     mode: 'edit',
     recId: rec.id,
-    rows: rowsFromItems(rec.items),
+    rows: rec.items.map((it) => ({ teks: it.teks ?? it.nama, nama: it.nama, qty: String(it.qty), harga: String(it.harga) })),
     supplier: rec.supplier,
     tanggal: rec.tanggal,
     toko: rec.tokoSimpan,
@@ -136,10 +220,10 @@ function renderEditor() {
   $('alasan').value = editor.alasan;
   $('btn-simpan').textContent = isEdit ? 'Simpan perubahan' : 'Simpan pembelian';
 
-  const foto = isEdit ? editor.fotoUrl : currentFotoUrl;
-  $('nota-foto').hidden = !foto;
-  $('nota-foto-kosong').hidden = !!foto;
-  if (foto) $('nota-foto').src = foto;
+  const fotoSrc = isEdit ? editor.fotoUrl : foto?.url;
+  $('nota-foto').hidden = !fotoSrc;
+  $('nota-foto-kosong').hidden = !!fotoSrc;
+  if (fotoSrc) $('nota-foto').src = fotoSrc;
 
   $('supplier').value = editor.supplier;
   $('tanggal').value = editor.tanggal;
@@ -149,11 +233,13 @@ function renderEditor() {
   $('produk-list').innerHTML = Object.values(db.produk)
     .map((p) => `<option value="${esc(p.nama)}"></option>`).join('');
 
-  const tbody = document.querySelector('#nota-table tbody');
-  tbody.innerHTML = editor.rows.map((r, i) => `
+  document.querySelector('#nota-table tbody').innerHTML = editor.rows.map((r, i) => `
     <tr data-i="${i}">
       <td class="no" data-label="#">${i + 1}</td>
-      <td class="c-nama" data-label="Nama produk"><input data-i="${i}" data-f="nama" value="${esc(r.nama)}" list="produk-list" autocomplete="off" aria-label="Nama produk baris ${i + 1}" /></td>
+      <td class="c-nama" data-label="Nama produk">
+        <input data-i="${i}" data-f="nama" value="${esc(r.nama)}" list="produk-list" autocomplete="off" aria-label="Nama produk baris ${i + 1}" />
+        <span class="teks-nota" data-teks="${i}"></span>
+      </td>
       <td data-label="Qty"><input data-i="${i}" data-f="qty" value="${esc(r.qty)}" inputmode="decimal" aria-label="Qty baris ${i + 1}" /></td>
       <td data-label="Harga satuan"><input data-i="${i}" data-f="harga" value="${esc(r.harga)}" inputmode="numeric" aria-label="Harga baris ${i + 1}" /></td>
       <td class="subtotal num" data-label="Subtotal"></td>
@@ -174,16 +260,24 @@ function updateRowView(i) {
     input.classList.toggle('invalid', !!err[f]);
     input.title = err[f] ?? '';
   }
+  // teks persis di nota, ditampilkan bila berbeda dengan nama produk
+  const teksEl = tr.querySelector('.teks-nota');
+  const showTeks = row.teks && normKey(row.teks) !== normKey(row.nama);
+  teksEl.textContent = showTeks ? `di nota: ${row.teks}` : '';
+
   const statusEl = tr.querySelector('.status');
   const subEl = tr.querySelector('.subtotal');
   const first = err.nama ?? err.qty ?? err.harga;
+  const produkList = Object.values(db.produk);
+  const lama = produkList.some((p) => p.key === normKey(row.nama));
+  const saran = !err.nama && !lama ? bestMatch(row.nama, produkList) : null;
+  const saranHtml = saran ? ` <button class="saran" data-pakai="${i}" data-nama="${esc(saran.nama)}" title="Pakai produk ini">mirip: ${esc(saran.nama)}?</button>` : '';
   if (first) {
-    statusEl.innerHTML = `<span class="chip bad">${esc(first)}</span>`;
+    statusEl.innerHTML = `<span class="chip bad">${esc(first)}</span>${saranHtml}`;
     subEl.textContent = '—';
   } else {
     const it = rowToItem(row);
-    const lama = Object.values(db.produk).some((p) => p.key === normKey(it.nama));
-    statusEl.innerHTML = lama ? '<span class="chip ok">produk lama</span>' : '<span class="chip new">produk baru</span>';
+    statusEl.innerHTML = (lama ? '<span class="chip ok">produk lama</span>' : '<span class="chip new">produk baru</span>') + saranHtml;
     subEl.textContent = num(it.qty * it.harga);
   }
   tr.classList.toggle('row-bad', !!first);
@@ -210,11 +304,26 @@ const tbody = document.querySelector('#nota-table tbody');
 tbody.addEventListener('input', (e) => {
   const { i, f } = e.target.dataset;
   if (i == null || !f) return;
-  editor.rows[Number(i)][f] = e.target.value;
+  const row = editor.rows[Number(i)];
+  // baris yang diisi manual: teks di nota mengikuti nama sampai dibedakan
+  if (f === 'nama' && !row.teks) row.teks = '';
+  row[f] = e.target.value;
   updateRowView(Number(i));
   updateSummary();
 });
 tbody.addEventListener('click', (e) => {
+  const pakai = e.target.dataset.pakai;
+  if (pakai != null) {
+    const i = Number(pakai);
+    const row = editor.rows[i];
+    if (!row.teks) row.teks = row.nama; // simpan teks asli di nota sebelum diganti nama produk
+    row.nama = e.target.dataset.nama;
+    const input = document.querySelector(`#nota-table input[data-i="${i}"][data-f="nama"]`);
+    if (input) input.value = row.nama;
+    updateRowView(i);
+    updateSummary();
+    return;
+  }
   const i = e.target.dataset.hapus;
   if (i == null) return;
   editor.rows.splice(Number(i), 1);
@@ -242,30 +351,46 @@ $('btn-batal-edit').addEventListener('click', () => { editor = null; showTab('da
 
 const findRec = (id) => db.pembelian.find((r) => r.id === id);
 
-$('btn-simpan').addEventListener('click', () => {
+// Pelajari alias di perangkat: teks di nota -> nama produk (server juga mencatatnya)
+function learnAlias(items) {
+  for (const it of items) {
+    const k = normKey(it.teks);
+    if (k && k !== normKey(it.nama)) db.alias[k] = it.nama;
+  }
+}
+
+$('btn-simpan').addEventListener('click', async () => {
   const s = summarizeRows(editor.rows, editor.totalNota);
   if (s.errors > 0 || editor.rows.length === 0) return updateSummary();
-  const input = {
-    tanggal: editor.tanggal || today(),
-    supplier: editor.supplier,
-    tokoSimpan: editor.toko,
-    items: editor.rows.map(rowToItem),
-  };
+  const items = editor.rows.map(rowToItem);
+  const input = { tanggal: editor.tanggal || today(), supplier: editor.supplier, tokoSimpan: editor.toko, items };
   const totalNota = s.totalNota;
 
   try {
     if (editor.mode === 'baru') {
       const clientId = newId();
       const rec = applyPurchase(db, input);
+      rec.items.forEach((it, i) => { it.teks = items[i].teks; });
       Object.assign(rec, { clientId, lokal: true, totalNota });
-      db.outbox.push(buildPayload({ ...input, clientId, rawText: $('raw').value, fotoId: currentFotoId, totalNota }));
+      const ocrMode = !!(ocrData && ocrData.lines.length);
+      db.outbox.push(buildPayload({
+        ...input, clientId, totalNota,
+        rawText: notaLines().join('\n'),
+        fotoId: foto?.id ?? null,
+        ocr: ocrMode ? ocrData : null,
+        ocrGt: ocrMode ? gtLines : null,
+      }));
+      learnAlias(items);
       saveDb();
-      // reset untuk nota berikutnya
+      // reset untuk nota berikutnya (foto tetap di IndexedDB sampai terkirim)
+      if (foto?.url) URL.revokeObjectURL(foto.url);
+      foto?.bitmap?.close?.();
+      foto = null; ocrData = null; gtLines = null;
       $('raw').value = '';
       $('foto').value = '';
       $('foto-preview').hidden = true;
-      currentFotoId = null;
-      currentFotoUrl = null;
+      $('ocr-status').textContent = '';
+      renderBaris();
       editor = null;
       setStatus('busy', `Tersimpan di perangkat: ${rec.items.length} item ke Toko ${rec.tokoSimpan}.`);
     } else {
@@ -280,13 +405,16 @@ $('btn-simpan').addEventListener('click', () => {
         return;
       }
       applyEdit(db, rec, input);
+      rec.items.forEach((it, i) => { it.teks = items[i].teks; });
       rec.totalNota = totalNota;
       if (queued) {
-        // belum sampai server: cukup ubah isi antrean
-        Object.assign(queued, buildPayload({ ...input, clientId: queued.clientId, rawText: queued.rawText, fotoId: queued.fotoId, totalNota }), { fotoUrl: queued.fotoUrl });
+        // belum sampai server: cukup ubah isi antrean (OCR dan foto tetap)
+        const updated = buildPayload({ ...input, clientId: queued.clientId, rawText: queued.rawText, fotoId: queued.fotoId, totalNota, ocr: queued.ocr, ocrGt: queued.ocrGt });
+        Object.assign(queued, updated, { fotoUrl: queued.fotoUrl });
       } else {
         db.outbox.push(buildEditPayload({ ...input, clientId: newId(), pembelianId: rec.id, alasan, totalNota }));
       }
+      learnAlias(items);
       saveDb();
       editor = null;
       setStatus('busy', 'Perubahan tersimpan di perangkat.');
@@ -311,7 +439,7 @@ async function runSync() {
   setStatus('busy', 'Menyinkronkan…');
   await syncNow({
     getDb: () => db,
-    setDb: (next) => { db = next; },
+    setDb: (next) => { db = { ...next, alias: { ...db.alias, ...(next.alias ?? {}) } }; },
     saveDb,
     fotoGet,
     fotoDel,
@@ -347,21 +475,21 @@ function renderData() {
       const t = o.type ?? 'pembelian';
       const info = t === 'opname'
         ? `${esc(o.nama)} · Toko ${o.tokoKode} → ${num(o.qtyBaru)}`
-        : `${esc(o.tanggal)} · ${esc(o.supplier || '-')} → Toko ${o.tokoSimpan} · ${o.items.length} item${o.fotoId ? ' · ada foto' : ''}`;
+        : `${esc(o.tanggal)} · ${esc(o.supplier || '-')} → Toko ${o.tokoSimpan} · ${o.items.length} item${o.fotoId ? ' · ada foto' : ''}${o.ocr ? ' · data OCR' : ''}`;
       return `<li><span class="chip">${label[t]}</span> ${info}${o.error ? ` <span class="err-text">${esc(o.error)}</span>` : ''}</li>`;
     }).join('')
     : '<li class="muted">Tidak ada. Semua sudah terkirim.</li>';
 
   const pendingIds = new Set(db.outbox.filter((o) => (o.type ?? 'pembelian') === 'pembelian').map((o) => o.clientId));
   $('riwayat').innerHTML = [...db.pembelian].reverse().map((r) => `
-    <li>
+    <li data-rec="${r.id}">
       <div><strong>${esc(r.tanggal)}</strong> · ${esc(r.supplier || '-')} → Toko ${r.tokoSimpan} · ${r.items.length} item · ${rp(r.total)}
-        ${r.revisi ? `<span class="chip">direvisi ${r.revisi}×</span>` : ''}
         ${pendingIds.has(r.clientId) ? '<span class="chip new">belum terkirim</span>' : ''}
         ${r.totalNota != null && Math.abs(r.totalNota - r.total) >= 1 ? `<span class="chip bad">selisih nota ${rp(Math.abs(r.totalNota - r.total))}</span>` : ''}
       </div>
       <div class="actions">
         <button class="small" data-edit="${r.id}">Edit</button>
+        ${r.revisi && !r.lokal ? `<button class="small" data-revisi="${r.id}">Lihat revisi (${r.revisi})</button>` : ''}
         ${r.fotoUrl ? `<a href="${esc(r.fotoUrl)}" target="_blank" rel="noopener">lihat nota</a>` : ''}
       </div>
     </li>`).join('') || '<li class="muted">Belum ada pembelian</li>';
@@ -377,12 +505,55 @@ document.querySelector('#tabel-stok tbody').addEventListener('click', (e) => {
   openOpname(Number(id));
 });
 $('riwayat').addEventListener('click', (e) => {
-  const id = e.target.dataset.edit;
-  if (id == null) return;
-  const rec = findRec(Number(id));
-  if (rec) openEditorEdit(rec);
+  if (e.target.dataset.edit != null) {
+    const rec = findRec(Number(e.target.dataset.edit));
+    if (rec) openEditorEdit(rec);
+  } else if (e.target.dataset.revisi != null) {
+    toggleRevisi(e.target.closest('li'), Number(e.target.dataset.revisi));
+  }
 });
 
+// ---------- before / after revisi ----------
+async function toggleRevisi(li, pembelianId) {
+  const existing = li.querySelector('.revisi-panel');
+  if (existing) { existing.remove(); return; }
+  const panel = document.createElement('div');
+  panel.className = 'revisi-panel';
+  panel.textContent = 'Memuat riwayat edit…';
+  li.appendChild(panel);
+  try {
+    const r = await fetch(`/api/revisi?pembelianId=${pembelianId}`, { headers: authHeaders() });
+    if (!r.ok) throw new Error(r.status === 401 ? 'Token aplikasi salah.' : `Server error ${r.status}`);
+    const { revisi } = await r.json();
+    panel.innerHTML = revisi.length ? revisi.map(renderRevisi).join('') : '<p class="muted">Belum ada riwayat edit.</p>';
+  } catch (err) {
+    panel.innerHTML = `<p class="err-text">Riwayat edit hanya bisa dilihat saat online. ${esc(err.message)}</p>`;
+  }
+}
+
+function renderRevisi(rv) {
+  const a = rv.sebelum;
+  const b = rv.sesudah;
+  const head = [];
+  if (a.tanggal !== b.tanggal) head.push(`Tanggal: ${esc(a.tanggal)} → ${esc(b.tanggal)}`);
+  if ((a.supplier ?? '') !== (b.supplier ?? '')) head.push(`Supplier: ${esc(a.supplier || '-')} → ${esc(b.supplier || '-')}`);
+  if (a.toko !== b.toko) head.push(`Toko: ${esc(a.toko)} → ${esc(b.toko)}`);
+  if (Number(a.total) !== Number(b.total)) head.push(`Total: ${rp(a.total)} → ${rp(b.total)}`);
+  const label = { sama: 'sama', ubah: 'diubah', tambah: 'ditambah', hapus: 'dihapus' };
+  const rows = diffItems(a.items, b.items).map((d) => `
+    <tr class="d-${d.status}">
+      <td>${label[d.status]}</td>
+      <td>${d.sebelum ? `${esc(d.sebelum.nama)} · ${num(d.sebelum.qty)} × ${rp(d.sebelum.harga)}` : '—'}</td>
+      <td>${d.sesudah ? `${esc(d.sesudah.nama)} · ${num(d.sesudah.qty)} × ${rp(d.sesudah.harga)}` : '—'}</td>
+    </tr>`).join('');
+  return `<div class="revisi">
+    <h4>${esc(rv.waktu)} · ${esc(rv.alasan)}</h4>
+    ${head.length ? `<div class="muted">${head.join(' · ')}</div>` : ''}
+    <table><thead><tr><th></th><th>Sebelum</th><th>Sesudah</th></tr></thead><tbody>${rows}</tbody></table>
+  </div>`;
+}
+
+// ---------- stock opname ----------
 function openOpname(produkId) {
   opnameProdukId = produkId;
   const p = db.produk[produkId];
@@ -424,5 +595,6 @@ $('opname-form').addEventListener('submit', (e) => {
   }
 });
 
+renderBaris();
 showTab('input');
 runSync();

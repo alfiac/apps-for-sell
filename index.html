@@ -19,15 +19,25 @@
   </header>
 
   <main>
-    <!-- 1. FOTO -> OCR -->
+    <!-- 1. FOTO -> OCR -> koreksi teks per baris -->
     <section id="tab-input" class="tab active">
       <h2>Foto nota / scan</h2>
       <input type="file" id="foto" accept="image/*" capture="environment" />
       <img id="foto-preview" alt="Foto nota" hidden />
       <p id="ocr-status" class="muted"></p>
-      <label>Teks hasil scan (bisa juga ditempel atau diketik, satu baris satu barang)
-        <textarea id="raw" rows="8" placeholder="Indomie Goreng 5 x 3500&#10;Gula Pasir 2 x 14000"></textarea>
-      </label>
+
+      <div id="baris-wrap" hidden>
+        <h3>Koreksi teks per baris</h3>
+        <p class="muted">Ketik <strong>persis seperti yang tercetak</strong> di nota, termasuk singkatan dan huruf besar. Nama produk dibetulkan nanti di tabel. Centang "abaikan" untuk baris yang tidak terbaca atau bukan teks.</p>
+        <ol id="baris-list" class="baris-list"></ol>
+      </div>
+
+      <div id="manual-wrap">
+        <label>Teks nota (ketik atau tempel, satu baris satu barang)
+          <textarea id="raw" rows="8" placeholder="Indomie Goreng 5 x 3500&#10;Gula Pasir 2 x 14000"></textarea>
+        </label>
+      </div>
+
       <div class="actions">
         <button id="btn-ke-nota" class="primary">Buat tabel nota →</button>
         <button id="btn-nota-kosong">Isi manual di tabel</button>

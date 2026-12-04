@@ -35,6 +35,7 @@ const routes = {
   'POST /api/foto': handlers.postFoto,
   'POST /api/pembelian-edit': handlers.postEdit,
   'POST /api/opname': handlers.postOpname,
+  'GET /api/revisi': handlers.getRevisiHandler,
 };
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json' };
 

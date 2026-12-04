@@ -103,3 +103,23 @@ button.hapus { padding: 4px 8px; color: var(--muted); }
   #nota-table td.c-hapus::before { content: none; }
   label.inline { flex-wrap: wrap; }
 }
+
+/* ---------- v0.4: koreksi per baris, saran produk, revisi ---------- */
+.baris-list { padding-left: 0; list-style: none; display: grid; gap: 10px; }
+.baris-list li { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+.baris-list li.ignored { opacity: .55; }
+.baris-list canvas { max-width: 100%; height: auto; background: #fff; border-radius: 4px; border: 1px solid var(--border); }
+.baris-list .ocr-asli { font-size: 12px; color: var(--muted); }
+.baris-list .baris-row { display: flex; gap: 8px; align-items: center; }
+.baris-list .baris-row input[type="text"] { margin: 0; font-family: ui-monospace, Consolas, monospace; }
+.baris-list label.abaikan { display: flex; gap: 4px; align-items: center; margin: 0; font-size: 13px; white-space: nowrap; }
+.baris-list label.abaikan input { width: auto; margin: 0; }
+.teks-nota { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; font-family: ui-monospace, Consolas, monospace; }
+button.saran { padding: 1px 8px; font-size: 12px; border-radius: 999px; color: var(--accent); border-color: var(--accent); }
+.revisi-panel { margin-top: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+.revisi-panel h4 { margin: 0 0 4px; font-size: 14px; }
+.revisi-panel table { font-size: 13px; margin: 6px 0; display: block; overflow-x: auto; }
+.revisi-panel tr.d-ubah td { background: var(--warn-soft); }
+.revisi-panel tr.d-tambah td { background: var(--ok-soft); }
+.revisi-panel tr.d-hapus td { background: var(--err-soft); text-decoration: line-through; }
+.revisi-panel .revisi + .revisi { border-top: 1px dashed var(--border); margin-top: 10px; padding-top: 10px; }

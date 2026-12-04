@@ -1,5 +1,5 @@
 import { validatePayload, validateEditPayload, validateOpnamePayload } from '../core.js';
-import { savePembelian, getState, editPembelian, saveOpname } from './repo.js';
+import { savePembelian, getState, editPembelian, saveOpname, getRevisi } from './repo.js';
 import { json, checkToken, serverError } from './http.js';
 
 const MAX_FOTO_BYTES = 4 * 1024 * 1024; // batas body fungsi Vercel ~4.5 MB
@@ -95,5 +95,17 @@ export function makeHandlers(deps) {
     }
   }
 
-  return { getStateHandler, postPembelian, postFoto, postEdit, postOpname };
+  async function getRevisiHandler(request) {
+    const denied = checkToken(request, env);
+    if (denied) return denied;
+    const id = Number(new URL(request.url).searchParams.get('pembelianId'));
+    if (!Number.isInteger(id) || id <= 0) return json({ error: 'pembelianId tidak valid.' }, 400);
+    try {
+      return json({ revisi: await getRevisi(deps.getQuery(), id) });
+    } catch (err) {
+      return serverError(err);
+    }
+  }
+
+  return { getStateHandler, postPembelian, postFoto, postEdit, postOpname, getRevisiHandler };
 }
