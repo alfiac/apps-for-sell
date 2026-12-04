@@ -4,42 +4,72 @@ Aplikasi input belanja / kulak:
 
 1. **Foto / scan** nota → OCR di perangkat (tesseract.js)
 2. **Koreksi teks** per baris (`Nama 5 x 3500`)
-3. **Mapping** ke tabel pembelian, produk, dan stok — pilih simpan ke **Toko A** atau **Toko B**
+3. **Mapping** ke pembelian, produk, dan stok. Pilih simpan ke **Toko A** atau **Toko B**
+4. **Sinkron** ke server (Neon Postgres + foto di Vercel Blob) saat online
 
-## Model data
+Data selalu disimpan dulu di perangkat, jadi scan dan input tetap jalan tanpa internet. Antrean dikirim otomatis saat online.
+
+## Arsitektur
+
+```
+HP / browser ──(offline: localStorage + IndexedDB)
+     │  saat online
+     ▼
+Vercel  ── /api/pembelian  (POST, simpan pembelian)
+        ── /api/foto       (POST, upload foto nota)  ──► Vercel Blob
+        ── /api/state      (GET, stok + riwayat)
+     │
+     ▼
+Neon Postgres: toko, produk, stok, pembelian, pembelian_item
+```
 
 | Tabel | Isi |
 |---|---|
-| `pembelian` | tanggal, supplier (toko yang menjual), toko simpan (A/B), total, item |
-| `produk` | id, nama, kunci pencarian (nama lowercase, spasi dirapikan) |
-| `stok` | per produk: `A` dan `B` — **selalu berisi angka** (minimal 0) |
+| `toko` | `A`, `B` |
+| `produk` | nama, `key` unik (huruf kecil, spasi dirapikan) |
+| `stok` | qty per produk per toko. Setiap produk selalu punya baris A dan B |
+| `pembelian` | tanggal, supplier, toko simpan, total, `foto_url`, teks koreksi, `client_id` unik |
+| `pembelian_item` | produk, nama di nota, qty, harga |
 
-Setiap pembelian menambah stok di toko yang dipilih. Produk dicocokkan dari nama (tanpa memperhatikan huruf besar/kecil dan spasi ganda).
+`client_id` unik membuat sinkron aman diulang: pembelian yang terkirim dua kali tidak menggandakan stok.
 
-## Menjalankan
-
-Buka lewat server lokal (ES module tidak jalan dari `file://`):
+## Coba di laptop (tanpa akun apa pun)
 
 ```powershell
-npm start
+npm install
+npm run dev
 ```
 
-Lalu buka http://localhost:5173.
+Buka http://localhost:5173. Server lokal memakai PGlite (Postgres di dalam Node) dan menyimpan data di folder `.data/`.
 
-Tes logika inti:
+Test:
 
 ```powershell
 npm test
 ```
 
-## Offline
+## Deploy (Neon + Vercel), sekali setup
 
-- Data disimpan di `localStorage` browser perangkat.
-- OCR memuat `tesseract.js` dan data bahasa dari CDN. Setelah sekali termuat, browser bisa cache-nya, tetapi untuk offline penuh (tanpa internet sama sekali) file tesseract perlu dibundel ke folder proyek — belum dikerjakan di versi ini.
-- Jika OCR tidak tersedia, teks bisa ditempel manual di tab 1.
+1. **Neon**: buat project di https://neon.tech. Buka **SQL Editor**, tempel isi `db/schema.sql`, lalu Run.
+   Salin **connection string** (format `postgresql://...`).
+2. **Vercel**: di https://vercel.com, **Add New → Project**, lalu import repo GitHub ini.
+3. **Storage → Create → Blob**, lalu hubungkan ke project. `BLOB_READ_WRITE_TOKEN` akan terisi otomatis.
+4. **Settings → Environment Variables**:
+   - `DATABASE_URL` = connection string Neon
+   - `APP_TOKEN` = kata acak panjang (pengunci sederhana agar orang lain tidak bisa menulis data)
+5. **Deploy** (atau Redeploy setelah env diisi).
+6. Buka aplikasi, masuk ke tab **Data**, isi **Token aplikasi** dengan nilai `APP_TOKEN`.
 
-## Catatan & batasan v0.1
+Alternatif untuk langkah 1: isi `.env` (lihat `.env.example`) lalu jalankan `npm run migrate`.
 
-- Parser hanya mengenali pola `Nama qty x harga` / `Nama qty harga`. Baris lain ditandai error dan harus dikoreksi.
-- Belum ada edit/hapus pembelian, dan belum ada sinkron antar perangkat.
-- Interpretasi "toko A/B harus ada nilai saat ini": setiap produk selalu punya angka stok di toko A dan toko B (default 0).
+## Keamanan
+
+- `APP_TOKEN` hanya pengunci sederhana, bukan login per pengguna. Siapa pun yang tahu token bisa menulis data.
+- Foto nota disimpan di Blob dengan akses **public** dan nama acak. Siapa pun yang punya link bisa membukanya.
+- Jangan commit `.env`. Ganti password Neon dan `APP_TOKEN` kalau pernah terkirim ke tempat lain.
+
+## Batasan
+
+- OCR memuat tesseract.js dari CDN, jadi perlu internet sekali untuk mengunduhnya.
+- Parser mengenali pola `Nama qty x harga`. Baris lain ditandai error dan perlu dikoreksi.
+- Belum ada edit atau hapus pembelian.

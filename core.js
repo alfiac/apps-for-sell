@@ -105,3 +105,88 @@ export function applyPurchase(db, { tanggal, supplier, tokoSimpan, items }) {
   db.pembelian.push(rec);
   return rec;
 }
+
+// ---------- Sinkron ke server ----------
+
+// Payload yang dikirim ke POST /api/pembelian. Dibuat di perangkat saat pembelian disimpan.
+export function buildPayload({ clientId, tanggal, supplier, tokoSimpan, items, rawText, fotoId }) {
+  return {
+    clientId,
+    tanggal,
+    supplier: String(supplier ?? '').trim(),
+    tokoSimpan,
+    rawText: rawText ?? '',
+    fotoId: fotoId ?? null,
+    fotoUrl: null,
+    items: items.map((it) => ({ nama: String(it.nama).trim(), qty: it.qty, harga: it.harga })),
+  };
+}
+
+// Validasi di server. Mengembalikan { ok, error, value } — value sudah dirapikan dan berisi key produk.
+export function validatePayload(body) {
+  const fail = (error) => ({ ok: false, error });
+  if (!body || typeof body !== 'object') return fail('Body harus JSON.');
+  const { clientId, tanggal, supplier, tokoSimpan, items, rawText, fotoUrl } = body;
+
+  if (typeof clientId !== 'string' || clientId.length < 8 || clientId.length > 100) return fail('clientId tidak valid.');
+  if (typeof tanggal !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) return fail('tanggal harus YYYY-MM-DD.');
+  if (!TOKO_KODE.includes(tokoSimpan)) return fail('tokoSimpan harus A atau B.');
+  if (!Array.isArray(items) || items.length === 0 || items.length > 500) return fail('items kosong atau terlalu banyak.');
+  if (fotoUrl != null && (typeof fotoUrl !== 'string' || !/^(https:\/\/|\/dev-foto\/)/.test(fotoUrl))) return fail('fotoUrl tidak valid.');
+
+  const clean = [];
+  for (const [i, it] of items.entries()) {
+    const nama = String(it?.nama ?? '').trim();
+    const qty = Number(it?.qty);
+    const harga = Number(it?.harga);
+    if (!nama || nama.length > 200) return fail(`Item ${i + 1}: nama tidak valid.`);
+    if (!Number.isFinite(qty) || qty <= 0) return fail(`Item ${i + 1}: qty harus > 0.`);
+    if (!Number.isFinite(harga) || harga < 0) return fail(`Item ${i + 1}: harga tidak valid.`);
+    clean.push({ nama, key: normKey(nama), qty, harga });
+  }
+
+  const total = clean.reduce((s, it) => s + it.qty * it.harga, 0);
+  return {
+    ok: true,
+    value: {
+      clientId,
+      tanggal,
+      supplier: String(supplier ?? '').trim().slice(0, 200),
+      tokoSimpan,
+      rawText: String(rawText ?? '').slice(0, 20000),
+      fotoUrl: fotoUrl ?? null,
+      total,
+      items: clean,
+    },
+  };
+}
+
+// Ubah respons GET /api/state menjadi bentuk db lokal (outbox tetap dipertahankan oleh pemanggil).
+export function fromServerState(state) {
+  const db = emptyDb();
+  let maxId = 0;
+  for (const p of state.produk ?? []) {
+    const id = Number(p.id);
+    db.produk[id] = { id, nama: p.nama, key: normKey(p.nama) };
+    db.stok[id] = { A: Number(p.stok_a ?? 0), B: Number(p.stok_b ?? 0) };
+    maxId = Math.max(maxId, id);
+  }
+  for (const r of state.pembelian ?? []) {
+    const id = Number(r.id);
+    db.pembelian.push({
+      id,
+      tanggal: String(r.tanggal).slice(0, 10),
+      supplier: r.supplier ?? '',
+      tokoSimpan: r.toko_kode,
+      total: Number(r.total),
+      fotoUrl: r.foto_url ?? null,
+      items: (r.items ?? []).map((it) => ({
+        produkId: Number(it.produk_id), nama: it.nama, qty: Number(it.qty), harga: Number(it.harga),
+      })),
+    });
+    maxId = Math.max(maxId, id);
+  }
+  db.pembelian.sort((a, b) => (a.tanggal < b.tanggal ? -1 : a.tanggal > b.tanggal ? 1 : a.id - b.id));
+  db.nextId = maxId + 1;
+  return db;
+}
