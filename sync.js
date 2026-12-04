@@ -1,6 +1,8 @@
 // Sinkron antrean (outbox) ke server, lalu ambil data terbaru dari server.
 import { fromServerState } from './core.js';
 
+const ENDPOINT = { pembelian: '/api/pembelian', edit: '/api/pembelian-edit', opname: '/api/opname' };
+
 // deps: { getDb, setDb, saveDb, fotoGet, fotoDel, fetch, token, onStatus }
 export async function syncNow(deps) {
   const f = deps.fetch ?? fetch;
@@ -14,7 +16,7 @@ export async function syncNow(deps) {
   try {
     for (const item of [...db.outbox]) {
       // 1) upload foto dulu bila ada
-      if (item.fotoId && !item.fotoUrl) {
+      if ((item.type ?? 'pembelian') === 'pembelian' && item.fotoId && !item.fotoUrl) {
         const blob = await deps.fotoGet(item.fotoId);
         if (blob) {
           const r = await f('/api/foto', { method: 'POST', headers: headers({ 'content-type': blob.type || 'image/jpeg' }), body: blob });
@@ -29,15 +31,15 @@ export async function syncNow(deps) {
         }
       }
 
-      // 2) kirim pembelian
-      const { fotoId, fotoError, error, ...body } = item;
-      const r = await f('/api/pembelian', { method: 'POST', headers: headers({ 'content-type': 'application/json' }), body: JSON.stringify(body) });
+      // 2) kirim ke endpoint sesuai jenis antrean
+      const { fotoId, fotoError, error, type, ...body } = item;
+      const r = await f(ENDPOINT[type ?? 'pembelian'] ?? ENDPOINT.pembelian, { method: 'POST', headers: headers({ 'content-type': 'application/json' }), body: JSON.stringify(body) });
       if (r.ok) {
         db.outbox = db.outbox.filter((x) => x.clientId !== item.clientId);
         if (fotoId) await deps.fotoDel(fotoId).catch(() => {});
         deps.saveDb();
         sent++;
-      } else if (r.status === 400) {
+      } else if (r.status === 400 || (r.status === 404 && type === 'edit')) {
         item.error = await errorText(r); // data ditolak: biarkan di antrean supaya terlihat, lanjut ke item lain
         deps.saveDb();
       } else {
@@ -55,8 +57,8 @@ export async function syncNow(deps) {
     deps.saveDb();
     const pending = fresh.outbox.length;
     return status(pending ? 'warn' : 'ok', pending
-      ? `${pending} pembelian ditolak server, cek di tab Data.`
-      : `Tersinkron${sent ? `: ${sent} pembelian terkirim` : ''}.`);
+      ? `${pending} data ditolak server, cek di tab Data.`
+      : `Tersinkron${sent ? `: ${sent} data terkirim` : ''}.`);
   } catch (err) {
     return status('offline', 'Offline: data disimpan di perangkat dan akan dikirim saat online.');
   }

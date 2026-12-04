@@ -33,6 +33,8 @@ const routes = {
   'GET /api/state': handlers.getStateHandler,
   'POST /api/pembelian': handlers.postPembelian,
   'POST /api/foto': handlers.postFoto,
+  'POST /api/pembelian-edit': handlers.postEdit,
+  'POST /api/opname': handlers.postOpname,
 };
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json' };
 

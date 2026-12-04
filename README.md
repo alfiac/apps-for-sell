@@ -3,8 +3,8 @@
 Aplikasi input belanja / kulak:
 
 1. **Foto / scan** nota → OCR di perangkat (tesseract.js)
-2. **Koreksi teks** per baris (`Nama 5 x 3500`)
-3. **Mapping** ke pembelian, produk, dan stok. Pilih simpan ke **Toko A** atau **Toko B**
+2. **Tabel nota editable**: cocokkan baris per baris dengan foto, baris salah ditandai merah, total hitungan dibandingkan dengan total di nota. Pilih simpan ke **Toko A** atau **Toko B**
+3. **Edit setelah tersimpan** (wajib alasan, stok disesuaikan sebesar selisih, revisi dicatat) dan **stock opname** (set stok ke hasil hitung fisik, wajib alasan)
 4. **Sinkron** ke server (Neon Postgres + foto di Vercel Blob) saat online
 
 Data selalu disimpan dulu di perangkat, jadi scan dan input tetap jalan tanpa internet. Antrean dikirim otomatis saat online.
@@ -17,6 +17,8 @@ HP / browser ──(offline: localStorage + IndexedDB)
      ▼
 Vercel  ── /api/pembelian  (POST, simpan pembelian)
         ── /api/foto       (POST, upload foto nota)  ──► Vercel Blob
+        ── /api/pembelian-edit (POST, edit + catat revisi)
+        ── /api/opname     (POST, penyesuaian stok)
         ── /api/state      (GET, stok + riwayat)
      │
      ▼
@@ -30,6 +32,8 @@ Neon Postgres: toko, produk, stok, pembelian, pembelian_item
 | `stok` | qty per produk per toko. Setiap produk selalu punya baris A dan B |
 | `pembelian` | tanggal, supplier, toko simpan, total, `foto_url`, teks koreksi, `client_id` unik |
 | `pembelian_item` | produk, nama di nota, qty, harga |
+| `pembelian_revisi` | isi sebelum dan sesudah setiap edit, alasan |
+| `stok_opname` | produk, toko, stok sebelum, sesudah, alasan |
 
 `client_id` unik membuat sinkron aman diulang: pembelian yang terkirim dua kali tidak menggandakan stok.
 
@@ -51,6 +55,7 @@ npm test
 ## Deploy (Neon + Vercel), sekali setup
 
 1. **Neon**: buat project di https://neon.tech. Buka **SQL Editor**, tempel isi `db/schema.sql`, lalu Run.
+   Skema aman dijalankan ulang: setiap kali ada versi baru, jalankan lagi file yang sama.
    Salin **connection string** (format `postgresql://...`).
 2. **Vercel**: di https://vercel.com, **Add New → Project**, lalu import repo GitHub ini.
 3. **Storage → Create → Blob**, lalu hubungkan ke project. `BLOB_READ_WRITE_TOKEN` akan terisi otomatis.

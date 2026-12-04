@@ -1,5 +1,5 @@
-import { validatePayload } from '../core.js';
-import { savePembelian, getState } from './repo.js';
+import { validatePayload, validateEditPayload, validateOpnamePayload } from '../core.js';
+import { savePembelian, getState, editPembelian, saveOpname } from './repo.js';
 import { json, checkToken, serverError } from './http.js';
 
 const MAX_FOTO_BYTES = 4 * 1024 * 1024; // batas body fungsi Vercel ~4.5 MB
@@ -59,5 +59,41 @@ export function makeHandlers(deps) {
     }
   }
 
-  return { getStateHandler, postPembelian, postFoto };
+
+  async function readJson(request) {
+    try { return await request.json(); } catch { return undefined; }
+  }
+
+  async function postEdit(request) {
+    const denied = checkToken(request, env);
+    if (denied) return denied;
+    const body = await readJson(request);
+    if (body === undefined) return json({ error: 'Body harus JSON.' }, 400);
+    const v = validateEditPayload(body);
+    if (!v.ok) return json({ error: v.error }, 400);
+    try {
+      const r = await editPembelian(deps.getQuery(), v.value);
+      if (r.notFound) return json({ error: 'Pembelian tidak ditemukan di server.' }, 404);
+      return json(r, r.duplikat ? 200 : 201);
+    } catch (err) {
+      return serverError(err);
+    }
+  }
+
+  async function postOpname(request) {
+    const denied = checkToken(request, env);
+    if (denied) return denied;
+    const body = await readJson(request);
+    if (body === undefined) return json({ error: 'Body harus JSON.' }, 400);
+    const v = validateOpnamePayload(body);
+    if (!v.ok) return json({ error: v.error }, 400);
+    try {
+      const r = await saveOpname(deps.getQuery(), v.value);
+      return json(r, r.duplikat ? 200 : 201);
+    } catch (err) {
+      return serverError(err);
+    }
+  }
+
+  return { getStateHandler, postPembelian, postFoto, postEdit, postOpname };
 }

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Kulak Stok</title>
   <link rel="stylesheet" href="styles.css" />
-  <!-- OCR: tesseract.js. Sekali dimuat, bisa dipakai offline bila file dibundel (lihat README). -->
+  <!-- OCR: tesseract.js. Perlu internet sekali untuk mengunduh (lihat README). -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 </head>
 <body>
@@ -13,8 +13,7 @@
     <div class="title-row"><h1>Kulak Stok</h1><span id="sync-status" data-state="busy">Memuat…</span></div>
     <nav>
       <button data-tab="input" class="active">1. Foto & Teks</button>
-      <button data-tab="koreksi">2. Koreksi</button>
-      <button data-tab="mapping">3. Mapping & Simpan</button>
+      <button data-tab="nota">2. Nota</button>
       <button data-tab="data">Data</button>
     </nav>
   </header>
@@ -26,58 +25,109 @@
       <input type="file" id="foto" accept="image/*" capture="environment" />
       <img id="foto-preview" alt="Foto nota" hidden />
       <p id="ocr-status" class="muted"></p>
-      <label>Atau tempel teks hasil scan
+      <label>Teks hasil scan (bisa juga ditempel atau diketik, satu baris satu barang)
         <textarea id="raw" rows="8" placeholder="Indomie Goreng 5 x 3500&#10;Gula Pasir 2 x 14000"></textarea>
       </label>
-      <button id="btn-ke-koreksi" class="primary">Lanjut ke koreksi →</button>
-    </section>
-
-    <!-- 2. KOREKSI TEKS -->
-    <section id="tab-koreksi" class="tab">
-      <h2>Koreksi teks</h2>
-      <p class="muted">Satu baris = satu item. Format: <code>Nama 5 x 3500</code>. Baris merah belum valid.</p>
-      <textarea id="koreksi" rows="12"></textarea>
-      <div id="preview"></div>
-      <button id="btn-ke-mapping" class="primary">Lanjut ke mapping →</button>
-    </section>
-
-    <!-- 3. MAPPING & SIMPAN -->
-    <section id="tab-mapping" class="tab">
-      <h2>Mapping & simpan</h2>
-      <div class="grid">
-        <label>Toko penjual (supplier)
-          <input id="supplier" placeholder="Nama toko grosir" />
-        </label>
-        <label>Tanggal
-          <input id="tanggal" type="date" />
-        </label>
-        <label>Simpan stok ke
-          <select id="toko-simpan">
-            <option value="A">Toko A</option>
-            <option value="B">Toko B</option>
-          </select>
-        </label>
+      <div class="actions">
+        <button id="btn-ke-nota" class="primary">Buat tabel nota →</button>
+        <button id="btn-nota-kosong">Isi manual di tabel</button>
       </div>
-      <table id="tabel-mapping">
-        <thead><tr><th>Nama</th><th>Qty</th><th>Harga</th><th>Subtotal</th><th>Produk</th></tr></thead>
-        <tbody></tbody>
-      </table>
-      <p><strong>Total: <span id="total">0</span></strong></p>
-      <p id="simpan-msg" class="muted"></p>
-      <button id="btn-simpan" class="primary">Simpan pembelian</button>
     </section>
 
-    <!-- DATA: stok & riwayat -->
+    <!-- 2. NOTA (tabel editable, untuk pembelian baru maupun edit) -->
+    <section id="tab-nota" class="tab">
+      <div id="edit-banner" class="banner" hidden>
+        <span id="edit-banner-text"></span>
+        <button id="btn-batal-edit">Batal edit</button>
+      </div>
+      <div class="nota-layout">
+        <aside class="nota-foto">
+          <img id="nota-foto" alt="Foto nota untuk dicocokkan" hidden />
+          <p id="nota-foto-kosong" class="muted">Tidak ada foto. Cocokkan dengan nota fisik.</p>
+        </aside>
+        <div class="nota-isi">
+          <div class="grid">
+            <label>Toko penjual (supplier)
+              <input id="supplier" placeholder="Nama toko grosir" />
+            </label>
+            <label>Tanggal
+              <input id="tanggal" type="date" />
+            </label>
+            <label>Simpan stok ke
+              <select id="toko-simpan">
+                <option value="A">Toko A</option>
+                <option value="B">Toko B</option>
+              </select>
+            </label>
+          </div>
+
+          <table id="nota-table">
+            <thead>
+              <tr><th>#</th><th>Nama produk</th><th>Qty</th><th>Harga satuan</th><th>Subtotal</th><th>Status</th><th></th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <datalist id="produk-list"></datalist>
+          <button id="btn-tambah-baris">+ Tambah baris</button>
+
+          <div class="ringkasan">
+            <div><span class="muted">Total hitungan</span> <strong id="total-hitung">Rp 0</strong></div>
+            <label class="inline">Total tertulis di nota
+              <input id="total-nota" inputmode="numeric" placeholder="opsional" />
+            </label>
+            <div id="selisih" class="warn" hidden></div>
+          </div>
+
+          <label id="alasan-wrap" hidden>Alasan edit (wajib)
+            <input id="alasan" placeholder="mis. qty salah baca OCR" />
+          </label>
+
+          <p id="nota-msg" class="muted"></p>
+          <button id="btn-simpan" class="primary">Simpan pembelian</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- DATA -->
     <section id="tab-data" class="tab">
       <h2>Stok saat ini</h2>
       <table id="tabel-stok">
-        <thead><tr><th>Produk</th><th>Toko A</th><th>Toko B</th></tr></thead>
+        <thead><tr><th>Produk</th><th>Toko A</th><th>Toko B</th><th></th></tr></thead>
         <tbody></tbody>
       </table>
+
+      <form id="opname-form" class="panel" hidden>
+        <h3>Sesuaikan stok: <span id="opname-nama"></span></h3>
+        <div class="grid">
+          <label>Toko
+            <select id="opname-toko"><option value="A">Toko A</option><option value="B">Toko B</option></select>
+          </label>
+          <label>Stok tercatat
+            <input id="opname-sekarang" disabled />
+          </label>
+          <label>Stok sebenarnya (hitung fisik)
+            <input id="opname-baru" inputmode="decimal" required />
+          </label>
+        </div>
+        <label>Alasan (wajib)
+          <input id="opname-alasan" placeholder="mis. hitung fisik, barang rusak, hilang" required />
+        </label>
+        <p id="opname-msg" class="muted"></p>
+        <div class="actions">
+          <button type="submit" class="primary">Simpan penyesuaian</button>
+          <button type="button" id="btn-opname-batal">Batal</button>
+        </div>
+      </form>
+
       <h2>Menunggu dikirim ke server</h2>
       <ul id="antrean"></ul>
+
       <h2>Riwayat pembelian</h2>
-      <ul id="riwayat"></ul>
+      <ul id="riwayat" class="riwayat"></ul>
+
+      <h2>Riwayat penyesuaian stok</h2>
+      <ul id="riwayat-opname"></ul>
+
       <h2>Server</h2>
       <label>Token aplikasi (sama dengan APP_TOKEN di Vercel)
         <input id="token" type="password" autocomplete="off" placeholder="kosongkan jika tidak dipakai" />

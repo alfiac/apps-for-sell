@@ -1,18 +1,20 @@
 // Query database. `q(text, params)` harus mengembalikan array baris.
-// Di produksi: Neon (lihat server/neon.js). Di test: PGlite.
+// Di produksi: Neon (lihat server/neon.js). Di test dan dev lokal: PGlite.
+//
+// Setiap operasi tulis dibuat sebagai SATU statement SQL, jadi atomik tanpa transaksi interaktif,
+// dan memakai client_id unik supaya aman dikirim ulang (tidak menggandakan stok).
 
-// Simpan satu pembelian dalam SATU statement SQL, jadi atomik tanpa transaksi interaktif:
+// ---------- Pembelian baru ----------
 // - produk baru dibuat bila belum ada (dicocokkan lewat key)
 // - stok toko terpilih bertambah, toko lain dipastikan punya baris (qty 0)
-// - client_id unik: kirim ulang payload yang sama tidak menggandakan stok
 const SAVE_SQL = `
 WITH it AS (
   SELECT x.nama, x.key, x.qty, x.harga, x.urut
   FROM jsonb_to_recordset($8::jsonb) AS x(nama text, key text, qty numeric, harga numeric, urut int)
 ),
 p AS (
-  INSERT INTO pembelian (client_id, tanggal, supplier, toko_kode, total, foto_url, raw_text)
-  VALUES ($1, $2::date, $3, $4, $5, $6, $7)
+  INSERT INTO pembelian (client_id, tanggal, supplier, toko_kode, total, foto_url, raw_text, total_nota)
+  VALUES ($1, $2::date, $3, $4, $5, $6, $7, $9)
   ON CONFLICT (client_id) DO NOTHING
   RETURNING id
 ),
@@ -50,17 +52,146 @@ SELECT
 export async function savePembelian(q, v) {
   const items = v.items.map((it, urut) => ({ ...it, urut }));
   const rows = await q(SAVE_SQL, [
-    v.clientId, v.tanggal, v.supplier, v.tokoSimpan, v.total, v.fotoUrl, v.rawText, JSON.stringify(items),
+    v.clientId, v.tanggal, v.supplier, v.tokoSimpan, v.total, v.fotoUrl, v.rawText, JSON.stringify(items), v.totalNota ?? null,
   ]);
   const r = rows[0];
   if (r.pembelian_id == null) {
-    // client_id sudah pernah tersimpan: anggap sukses, tidak ada perubahan stok.
     const old = await q('SELECT id FROM pembelian WHERE client_id = $1', [v.clientId]);
     return { id: Number(old[0].id), duplikat: true };
   }
   return { id: Number(r.pembelian_id), duplikat: false, jumlahItem: Number(r.jumlah_item) };
 }
 
+// ---------- Edit pembelian ----------
+// Stok disesuaikan dengan SELISIH: item lama dikurangkan dari toko lama, item baru ditambahkan ke toko baru.
+// Isi sebelum dan sesudah dicatat di pembelian_revisi.
+const EDIT_SQL = `
+WITH cur AS (
+  SELECT id, toko_kode FROM pembelian WHERE id = $1
+),
+rv AS (
+  INSERT INTO pembelian_revisi (client_id, pembelian_id, alasan, sebelum, sesudah)
+  SELECT $2, cur.id, $3,
+    (SELECT jsonb_build_object(
+        'tanggal', to_char(b.tanggal, 'YYYY-MM-DD'), 'supplier', b.supplier, 'toko', b.toko_kode,
+        'total', b.total, 'total_nota', b.total_nota,
+        'items', COALESCE((SELECT jsonb_agg(jsonb_build_object('nama', i.nama, 'qty', i.qty, 'harga', i.harga) ORDER BY i.id)
+                           FROM pembelian_item i WHERE i.pembelian_id = b.id), '[]'::jsonb))
+     FROM pembelian b WHERE b.id = cur.id),
+    $9::jsonb
+  FROM cur
+  ON CONFLICT (client_id) DO NOTHING
+  RETURNING id
+),
+it AS (
+  SELECT x.nama, x.key, x.qty, x.harga, x.urut
+  FROM jsonb_to_recordset($8::jsonb) AS x(nama text, key text, qty numeric, harga numeric, urut int)
+),
+prod AS (
+  INSERT INTO produk (nama, key)
+  SELECT DISTINCT ON (key) nama, key FROM it ORDER BY key, urut
+  ON CONFLICT (key) DO UPDATE SET key = EXCLUDED.key
+  RETURNING id, key
+),
+delta AS (
+  SELECT produk_id, toko, SUM(d) AS d FROM (
+    SELECT i.produk_id, cur.toko_kode AS toko, -i.qty AS d
+    FROM pembelian_item i JOIN cur ON i.pembelian_id = cur.id
+    UNION ALL
+    SELECT prod.id, $6::text, it.qty FROM it JOIN prod USING (key)
+  ) u
+  GROUP BY produk_id, toko
+),
+st AS (
+  INSERT INTO stok (produk_id, toko_kode, qty)
+  SELECT x.produk_id, t.kode, CASE WHEN EXISTS (SELECT 1 FROM rv) THEN COALESCE(dl.d, 0) ELSE 0 END
+  FROM (SELECT DISTINCT produk_id FROM delta) x
+  CROSS JOIN toko t
+  LEFT JOIN delta dl ON dl.produk_id = x.produk_id AND dl.toko = t.kode
+  ON CONFLICT (produk_id, toko_kode)
+  DO UPDATE SET qty = stok.qty + EXCLUDED.qty, diubah_pada = now()
+  RETURNING produk_id
+),
+del AS (
+  DELETE FROM pembelian_item
+  WHERE pembelian_id IN (SELECT id FROM cur) AND EXISTS (SELECT 1 FROM rv)
+  RETURNING id
+),
+ins AS (
+  INSERT INTO pembelian_item (pembelian_id, produk_id, nama, qty, harga)
+  SELECT cur.id, prod.id, it.nama, it.qty, it.harga
+  FROM it JOIN prod USING (key) CROSS JOIN cur
+  WHERE EXISTS (SELECT 1 FROM rv)
+  ORDER BY it.urut
+  RETURNING id
+),
+upd AS (
+  UPDATE pembelian SET tanggal = $4::date, supplier = $5, toko_kode = $6, total = $7, total_nota = $10, diubah_pada = now()
+  WHERE id IN (SELECT id FROM cur) AND EXISTS (SELECT 1 FROM rv)
+  RETURNING id
+)
+SELECT
+  (SELECT id FROM cur) AS pembelian_id,
+  (SELECT id FROM rv) AS revisi_id,
+  (SELECT count(*) FROM ins) AS jumlah_item
+`;
+
+export async function editPembelian(q, v) {
+  const items = v.items.map((it, urut) => ({ ...it, urut }));
+  const sesudah = {
+    tanggal: v.tanggal, supplier: v.supplier, toko: v.tokoSimpan, total: v.total, total_nota: v.totalNota ?? null,
+    items: v.items.map(({ nama, qty, harga }) => ({ nama, qty, harga })),
+  };
+  const rows = await q(EDIT_SQL, [
+    v.pembelianId, v.clientId, v.alasan, v.tanggal, v.supplier, v.tokoSimpan, v.total,
+    JSON.stringify(items), JSON.stringify(sesudah), v.totalNota ?? null,
+  ]);
+  const r = rows[0];
+  if (r.pembelian_id == null) return { notFound: true };
+  if (r.revisi_id == null) return { id: Number(r.pembelian_id), duplikat: true };
+  return { id: Number(r.pembelian_id), revisiId: Number(r.revisi_id), duplikat: false, jumlahItem: Number(r.jumlah_item) };
+}
+
+// ---------- Stock opname ----------
+// Set stok satu produk di satu toko ke angka hitung fisik. Toko lain dipastikan punya baris (qty 0).
+const OPNAME_SQL = `
+WITH prod AS (
+  INSERT INTO produk (nama, key) VALUES ($2, $3)
+  ON CONFLICT (key) DO UPDATE SET key = EXCLUDED.key
+  RETURNING id
+),
+op AS (
+  INSERT INTO stok_opname (client_id, produk_id, toko_kode, qty_sebelum, qty_sesudah, alasan)
+  SELECT $1, prod.id, $4,
+         COALESCE((SELECT s.qty FROM stok s WHERE s.produk_id = prod.id AND s.toko_kode = $4), 0),
+         $5, $6
+  FROM prod
+  ON CONFLICT (client_id) DO NOTHING
+  RETURNING id, qty_sebelum
+),
+target AS (
+  INSERT INTO stok (produk_id, toko_kode, qty)
+  SELECT prod.id, $4, $5 FROM prod WHERE EXISTS (SELECT 1 FROM op)
+  ON CONFLICT (produk_id, toko_kode) DO UPDATE SET qty = EXCLUDED.qty, diubah_pada = now()
+  RETURNING produk_id
+),
+lain AS (
+  INSERT INTO stok (produk_id, toko_kode, qty)
+  SELECT prod.id, t.kode, 0 FROM prod CROSS JOIN toko t WHERE t.kode <> $4
+  ON CONFLICT (produk_id, toko_kode) DO NOTHING
+  RETURNING produk_id
+)
+SELECT (SELECT id FROM op) AS opname_id, (SELECT qty_sebelum FROM op) AS qty_sebelum
+`;
+
+export async function saveOpname(q, v) {
+  const rows = await q(OPNAME_SQL, [v.clientId, v.nama, v.key, v.tokoKode, v.qtyBaru, v.alasan]);
+  const r = rows[0];
+  if (r.opname_id == null) return { duplikat: true };
+  return { id: Number(r.opname_id), sebelum: Number(r.qty_sebelum), sesudah: v.qtyBaru, duplikat: false };
+}
+
+// ---------- Baca ----------
 export async function getState(q, { limit = 200 } = {}) {
   const produk = await q(`
     SELECT p.id, p.nama,
@@ -72,14 +203,23 @@ export async function getState(q, { limit = 200 } = {}) {
     ORDER BY p.nama
   `);
   const pembelian = await q(`
-    SELECT b.id, to_char(b.tanggal, 'YYYY-MM-DD') AS tanggal, b.supplier, b.toko_kode, b.total, b.foto_url,
+    SELECT b.id, b.client_id, to_char(b.tanggal, 'YYYY-MM-DD') AS tanggal, b.supplier, b.toko_kode, b.total,
+           b.total_nota, b.foto_url,
+           (SELECT count(*) FROM pembelian_revisi r WHERE r.pembelian_id = b.id) AS jumlah_revisi,
            COALESCE(json_agg(json_build_object(
              'produk_id', i.produk_id, 'nama', i.nama, 'qty', i.qty, 'harga', i.harga
            ) ORDER BY i.id) FILTER (WHERE i.id IS NOT NULL), '[]') AS items
     FROM (SELECT * FROM pembelian ORDER BY tanggal DESC, id DESC LIMIT $1) b
     LEFT JOIN pembelian_item i ON i.pembelian_id = b.id
-    GROUP BY b.id, b.tanggal, b.supplier, b.toko_kode, b.total, b.foto_url
+    GROUP BY b.id, b.client_id, b.tanggal, b.supplier, b.toko_kode, b.total, b.total_nota, b.foto_url
     ORDER BY b.tanggal DESC, b.id DESC
   `, [limit]);
-  return { produk, pembelian };
+  const opname = await q(`
+    SELECT p.nama, o.toko_kode, o.qty_sebelum, o.qty_sesudah, o.alasan,
+           to_char(o.dibuat_pada AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS dibuat_pada
+    FROM stok_opname o JOIN produk p ON p.id = o.produk_id
+    ORDER BY o.dibuat_pada DESC, o.id DESC
+    LIMIT 50
+  `);
+  return { produk, pembelian, opname };
 }
