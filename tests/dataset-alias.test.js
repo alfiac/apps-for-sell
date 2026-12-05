@@ -1,13 +1,13 @@
-import { test, beforeEach } from 'node:test';
+import { test, beforeEach } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
-import { savePembelian, editPembelian, getState, getRevisi } from '../server/repo.js';
-import { makeHandlers } from '../server/handlers.js';
+import { savePembelian, editPembelian, getState, getRevisi } from '../src/legacy/server/repo.js';
+import { makeHandlers } from '../src/legacy/server/handlers.js';
 import {
   validatePayload, validateEditPayload, fromServerState, buildPayload,
   rowsFromLines, detectTotal, isNonItemLine, similarity, bestMatch, diffItems, checkOcr,
-} from '../core.js';
+} from '../src/legacy/core.js';
 
 const schema = await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8');
 let pg, q;
@@ -162,7 +162,7 @@ test('diffItems: ganti nama produk dengan teks nota sama tampil sebagai "ubah"',
 });
 
 // ---------- parser format nota sungguhan ----------
-import { parseLine as pl, parseQtyLine } from '../core.js';
+import { parseLine as pl, parseQtyLine } from '../src/legacy/core.js';
 
 test('parser: satuan, tanda @, Rp, dan subtotal di akhir', () => {
   const ok = (s, nama, qty, harga) => {

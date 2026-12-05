@@ -1,10 +1,10 @@
-import { test, beforeEach } from 'node:test';
+import { test, beforeEach } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
-import { savePembelian, getState } from '../server/repo.js';
-import { makeHandlers } from '../server/handlers.js';
-import { validatePayload, fromServerState, buildPayload, parseText } from '../core.js';
+import { savePembelian, getState } from '../src/legacy/server/repo.js';
+import { makeHandlers } from '../src/legacy/server/handlers.js';
+import { validatePayload, fromServerState, buildPayload, parseText } from '../src/legacy/core.js';
 
 const schema = await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8');
 let pg;

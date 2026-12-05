@@ -1,10 +1,10 @@
-import { test, beforeEach } from 'node:test';
+import { test, beforeEach } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
-import { makeHandlers } from '../server/handlers.js';
-import { syncNow } from '../sync.js';
-import { emptyDb, applyPurchase, buildPayload, parseText } from '../core.js';
+import { makeHandlers } from '../src/legacy/server/handlers.js';
+import { syncNow } from '../src/legacy/sync.js';
+import { emptyDb, applyPurchase, buildPayload, parseText } from '../src/legacy/core.js';
 
 const schema = await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8');
 let pg, h, fotos, uploads;

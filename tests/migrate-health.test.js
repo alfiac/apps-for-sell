@@ -1,10 +1,10 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
-import { migrate, makeEnsureSchema, SCHEMA_HASH, splitSql } from '../server/migrate.js';
-import { SCHEMA_SQL } from '../server/schema.js';
-import { makeHandlers } from '../server/handlers.js';
+import { migrate, makeEnsureSchema, SCHEMA_HASH, splitSql } from '../src/legacy/server/migrate.js';
+import { SCHEMA_SQL } from '../src/legacy/server/schema.js';
+import { makeHandlers } from '../src/legacy/server/handlers.js';
 
 const schemaFile = (await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
 const pgQuery = (pg) => async (t, p = []) => (await pg.query(t, p)).rows;

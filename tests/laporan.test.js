@@ -1,10 +1,10 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
-import { migrate } from '../server/migrate.js';
-import { savePembelian, getLaporan } from '../server/repo.js';
-import { makeHandlers } from '../server/handlers.js';
-import { validatePayload, rekapPengeluaran, rentangPeriode } from '../core.js';
+import { migrate } from '../src/legacy/server/migrate.js';
+import { savePembelian, getLaporan } from '../src/legacy/server/repo.js';
+import { makeHandlers } from '../src/legacy/server/handlers.js';
+import { validatePayload, rekapPengeluaran, rentangPeriode } from '../src/legacy/core.js';
 
 const nota = (clientId, tanggal, supplier, toko, items) =>
   validatePayload({ clientId, tanggal, supplier, tokoSimpan: toko, items }).value;

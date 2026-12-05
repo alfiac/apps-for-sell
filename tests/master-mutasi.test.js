@@ -1,11 +1,11 @@
-import { test, beforeEach } from 'node:test';
+import { test, beforeEach } from 'vitest';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
-import { migrate } from '../server/migrate.js';
-import { savePembelian, editPembelian, saveOpname, getState } from '../server/repo.js';
-import { makeHandlers } from '../server/handlers.js';
-import { makeMasterToken, verifyMasterToken, checkPassword, listTable, mergeProduk, TABLES } from '../server/master.js';
-import { validatePayload, validateEditPayload, validateOpnamePayload } from '../core.js';
+import { migrate } from '../src/legacy/server/migrate.js';
+import { savePembelian, editPembelian, saveOpname, getState } from '../src/legacy/server/repo.js';
+import { makeHandlers } from '../src/legacy/server/handlers.js';
+import { makeMasterToken, verifyMasterToken, checkPassword, listTable, mergeProduk, TABLES } from '../src/legacy/server/master.js';
+import { validatePayload, validateEditPayload, validateOpnamePayload } from '../src/legacy/core.js';
 
 let pg, q, tx;
 beforeEach(async () => {
@@ -65,7 +65,7 @@ test('supplier dicatat sebagai tabel dan muncul di state', async () => {
 test('migrasi mengisi supplier dan saldo awal dari data lama', async () => {
   const old = new PGlite();
   const oq = async (t, p = []) => (await old.query(t, p)).rows;
-  const { SCHEMA_SQL } = await import('../server/schema.js');
+  const { SCHEMA_SQL } = await import('../src/legacy/server/schema.js');
   await old.exec(SCHEMA_SQL.slice(0, SCHEMA_SQL.indexOf('-- ---------- v0.5')));
   await oq("INSERT INTO produk (nama, key) VALUES ('Gula', 'gula')");
   await oq("INSERT INTO stok (produk_id, toko_kode, qty) VALUES (1, 'A', 7), (1, 'B', 0)");

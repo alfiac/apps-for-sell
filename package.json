@@ -1,23 +1,42 @@
 {
-  "name": "kulak-app",
-  "version": "0.12.0",
+  "name": "kulak-app-next",
+  "version": "1.0.0-alpha.1",
   "private": true,
-  "description": "Input belanja/kulak: foto -> OCR offline -> koreksi -> mapping ke tabel pembelian & stok (toko A/B)",
   "type": "module",
+  "description": "Kulak Stok - versi Next.js (App Router). Cabang migrasi, belum menggantikan main.",
   "scripts": {
-    "test": "node --test test/*.test.js",
-    "start": "npx --yes serve -l 5173 .",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "migrate": "node --env-file-if-exists=.env scripts/migrate.js",
-    "dev": "node scripts/dev-server.js",
-    "export-dataset": "node --env-file-if-exists=.env scripts/export-dataset.js",
-    "gen-schema": "node scripts/gen-schema.js"
+    "dev:legacy": "node scripts/dev-server.js"
   },
   "dependencies": {
     "@neondatabase/serverless": "1.2.2",
-    "@vercel/blob": "2.9.0"
+    "@tanstack/react-query": "^5.108.5",
+    "@vercel/blob": "2.9.0",
+    "drizzle-orm": "0.45.4",
+    "lucide-react": "^1.88.0",
+    "next": "^16.5.0",
+    "next-themes": "^0.4.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.6.1"
+    "@electric-sql/pglite": "0.6.1",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "drizzle-kit": "^0.31.11",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=22"

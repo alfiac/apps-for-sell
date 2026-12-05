@@ -8,3 +8,6 @@ Thumbs.db
 .vercel/
 .data/
 dataset/
+next-env.d.ts
+.next/
+out/

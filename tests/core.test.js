@@ -1,6 +1,6 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { parseLine, parseText, emptyDb, applyPurchase, ensureStok } from '../core.js';
+import { parseLine, parseText, emptyDb, applyPurchase, ensureStok } from '../src/legacy/core.js';
 
 test('parse "nama qty x harga"', () => {
   const r = parseLine('Indomie Goreng 5 x 3500');

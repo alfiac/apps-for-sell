@@ -1,7 +1,7 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
-import { makeRouter } from '../server/routes.js';
+import { makeRouter } from '../src/legacy/server/routes.js';
 
 test('router: semua endpoint terpetakan, metode salah 405, tidak dikenal 404', async () => {
   const called = [];
@@ -17,5 +17,6 @@ test('router: semua endpoint terpetakan, metode salah 405, tidak dikenal 404', a
 });
 
 test('jumlah fungsi Vercel tetap di bawah batas paket Hobby (12)', () => {
-  assert.ok(readdirSync(new URL('../api/', import.meta.url)).length <= 12);
+  const routes = readdirSync(new URL('../src/app/api/', import.meta.url), { recursive: true }).filter((f) => /route\.(ts|js)$/.test(String(f)));
+  assert.ok(routes.length <= 12, `jumlah route handler ${routes.length}`);
 });

@@ -1,10 +1,10 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
-import { migrate } from '../server/migrate.js';
-import { savePembelian, setBatas, getState } from '../server/repo.js';
-import { makeHandlers } from '../server/handlers.js';
-import { validatePayload, validateBatasPayload, fromServerState, nilaiStok, perluKulak, emptyDb } from '../core.js';
+import { migrate } from '../src/legacy/server/migrate.js';
+import { savePembelian, setBatas, getState } from '../src/legacy/server/repo.js';
+import { makeHandlers } from '../src/legacy/server/handlers.js';
+import { validatePayload, validateBatasPayload, fromServerState, nilaiStok, perluKulak, emptyDb } from '../src/legacy/core.js';
 
 async function dbBaru() {
   const pg = new PGlite();

@@ -2,7 +2,7 @@
 // Biasanya tidak perlu: server menjalankan migrasi otomatis saat request pertama.
 // Alternatif: salin isi db/schema.sql ke SQL Editor di dashboard Neon.
 import { neon } from '@neondatabase/serverless';
-import { migrate } from '../server/migrate.js';
+import { migrate } from '../src/legacy/server/migrate.js';
 
 const url = process.env.DATABASE_URL;
 if (!url) {

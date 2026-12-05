@@ -1,11 +1,11 @@
-import { test, beforeEach } from 'node:test';
+import { test, beforeEach } from 'vitest';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
-import { migrate } from '../server/migrate.js';
-import { makeHandlers } from '../server/handlers.js';
-import { syncNow } from '../sync.js';
-import { emptyDb, applyPurchase, buildPayload, parseText, validatePayload, checkOcr, barisTumpangTindih, fromServerState } from '../core.js';
-import { getState } from '../server/repo.js';
+import { migrate } from '../src/legacy/server/migrate.js';
+import { makeHandlers } from '../src/legacy/server/handlers.js';
+import { syncNow } from '../src/legacy/sync.js';
+import { emptyDb, applyPurchase, buildPayload, parseText, validatePayload, checkOcr, barisTumpangTindih, fromServerState } from '../src/legacy/core.js';
+import { getState } from '../src/legacy/server/repo.js';
 
 let pg, q, fotos, uploads, blobSiap, h;
 beforeEach(async () => {

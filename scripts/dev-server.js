@@ -11,9 +11,9 @@ import { existsSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
-import { makeHandlers } from '../server/handlers.js';
-import { makeEnsureSchema, SCHEMA_HASH } from '../server/migrate.js';
-import { makeRouter, modeDari } from '../server/routes.js';
+import { makeHandlers } from '../src/legacy/server/handlers.js';
+import { makeEnsureSchema, SCHEMA_HASH } from '../src/legacy/server/migrate.js';
+import { makeRouter, modeDari } from '../src/legacy/server/routes.js';
 
 const root = resolve(new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
 const dataDir = join(root, '.data');
