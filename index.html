@@ -26,7 +26,7 @@
         <img src="/icons/icon-192.png" alt="" width="26" height="26" />
         <span>Kulak Stok</span>
       </div>
-      <span id="sync-status" data-state="busy">Memuat…</span>
+      <button id="sync-status" data-state="busy" aria-haspopup="dialog" title="Status sinkron, ketuk untuk detail">Memuat…</button>
     </div>
 
     <div id="ios-hint" class="hint" hidden>
@@ -307,6 +307,25 @@
     </div>
     <p class="muted">Foto nota simulasi untuk mencoba OCR. Tidak ada yang tersimpan sampai Anda menekan Simpan.</p>
     <div class="contoh-grid" id="contoh-list"></div>
+  </dialog>
+
+  <dialog id="status-dlg" class="sheet" aria-label="Status sinkron">
+    <div class="sheet-head">
+      <strong>Status sinkron</strong>
+      <button class="sheet-close" data-close aria-label="Tutup">✕</button>
+    </div>
+    <p id="status-dlg-teks" class="status-teks"></p>
+    <p id="status-dlg-antrean" class="muted"></p>
+    <form id="status-dlg-form">
+      <label>Token aplikasi (sama dengan APP_TOKEN di Vercel)
+        <input id="status-token" type="password" autocomplete="off" placeholder="Tempel token di sini" />
+      </label>
+      <label class="inline-check"><input type="checkbox" id="status-lihat" /> tampilkan token</label>
+      <div class="actions" style="margin-top:12px">
+        <button type="submit" class="btn primary">Simpan & sinkron</button>
+        <button type="button" id="status-sync" class="btn">Sinkron sekarang</button>
+      </div>
+    </form>
   </dialog>
 
   <script type="module" src="/app.js"></script>

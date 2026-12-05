@@ -270,3 +270,10 @@ table { width: 100%; border-collapse: collapse; }
 .fab.geser { transform: scale(1.12); box-shadow: 0 14px 34px rgba(0, 0, 0, .3); cursor: grabbing; transition: none; }
 .fab.siap { animation: siap .4s ease; }
 @keyframes siap { 50% { transform: scale(1.15); } }
+
+/* status kanan atas bisa diketuk */
+button#sync-status { font: inherit; font-size: 12px; border: 0; cursor: pointer; }
+button#sync-status:hover { filter: brightness(.97); text-decoration: underline; }
+.status-teks { font-weight: 600; padding: 10px 12px; border-radius: 12px; background: var(--bg); }
+.status-teks[data-state="ok"] { color: var(--ok); background: var(--ok-soft); }
+.status-teks[data-state="error"], .status-teks[data-state="warn"] { color: var(--err); background: var(--err-soft); }

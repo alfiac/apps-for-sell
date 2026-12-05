@@ -531,7 +531,41 @@ function setStatus(state, text) {
   const el = $('sync-status');
   el.dataset.state = state;
   el.textContent = text;
+  if ($('status-dlg').open) isiStatusDlg();
+  // token salah: buka pop-up sekali supaya bisa langsung diisi
+  if (state === 'error' && /Token/.test(text) && !tokenDlgSudahMuncul) {
+    tokenDlgSudahMuncul = true;
+    bukaStatusDlg();
+  }
 }
+let tokenDlgSudahMuncul = false;
+
+// ---------- pop-up status: detail sinkron + isi token langsung ----------
+function isiStatusDlg() {
+  const el = $('sync-status');
+  $('status-dlg-teks').textContent = el.textContent;
+  $('status-dlg-teks').dataset.state = el.dataset.state;
+  const n = db.outbox.length;
+  $('status-dlg-antrean').textContent = n ? `${n} data menunggu dikirim ke server.` : 'Tidak ada data yang menunggu dikirim.';
+}
+function bukaStatusDlg() {
+  isiStatusDlg();
+  $('status-token').value = getToken();
+  $('status-dlg').showModal();
+  if (/Token/.test($('sync-status').textContent)) setTimeout(() => $('status-token').focus(), 50);
+}
+$('sync-status').addEventListener('click', bukaStatusDlg);
+$('status-lihat').addEventListener('change', (e) => { $('status-token').type = e.target.checked ? 'text' : 'password'; });
+$('status-dlg-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  setToken($('status-token').value.trim());
+  $('token').value = getToken();
+  tokenDlgSudahMuncul = false;
+  await runSync();
+  isiStatusDlg();
+  if ($('sync-status').dataset.state === 'ok') setTimeout(() => $('status-dlg').close(), 700);
+});
+$('status-sync').addEventListener('click', async () => { await runSync(); isiStatusDlg(); });
 async function runSync() {
   if (syncing) return;
   syncing = true;

@@ -57,7 +57,7 @@ export async function syncNow(deps) {
     deps.saveDb();
     const pending = fresh.outbox.length;
     return status(pending ? 'warn' : 'ok', pending
-      ? `${pending} data ditolak server, cek di tab Data.`
+      ? `${pending} data ditolak server, cek di menu Stok & riwayat.`
       : `Tersinkron${sent ? `: ${sent} data terkirim` : ''}.`);
   } catch (err) {
     return status('offline', 'Offline: data disimpan di perangkat dan akan dikirim saat online.');
@@ -66,7 +66,7 @@ export async function syncNow(deps) {
 
 async function errorText(r) {
   if (r.status === 404) return 'Server belum tersambung (aplikasi dibuka tanpa backend).';
-  if (r.status === 401) return 'Token aplikasi salah atau belum diisi (tab Data).';
+  if (r.status === 401) return 'Token aplikasi salah atau belum diisi. Ketuk di sini untuk mengisi.';
   try {
     const j = await r.json();
     return j.error ?? `Server error ${r.status}`;
