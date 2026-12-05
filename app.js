@@ -317,7 +317,7 @@ function renderEditor() {
   const fotoSrc = isEdit ? editor.fotoUrl : foto?.url;
   $('nota-foto').hidden = !fotoSrc;
   $('nota-foto-kosong').hidden = !!fotoSrc;
-  if (fotoSrc) $('nota-foto').src = fotoSrc;
+  if (fotoSrc) urlFoto(fotoSrc).then((u) => { $('nota-foto').src = u; }).catch(() => { $('nota-foto').hidden = true; $('nota-foto-kosong').hidden = false; $('nota-foto-kosong').textContent = 'Foto tidak bisa dimuat (offline atau token salah).'; });
 
   $('supplier').value = editor.supplier;
   $('tanggal').value = editor.tanggal;
@@ -657,7 +657,7 @@ function renderData() {
       <div class="actions">
         <button class="btn small" data-edit="${r.id}">Edit</button>
         ${r.revisi && !r.lokal ? `<button class="btn small" data-revisi="${r.id}">Lihat revisi (${r.revisi})</button>` : ''}
-        ${r.fotoUrl ? `<a href="${esc(r.fotoUrl)}" target="_blank" rel="noopener">lihat nota</a>` : ''}
+        ${r.fotoUrl ? `<button class="btn small" data-foto="${esc(r.fotoUrl)}">Lihat foto nota</button>` : ''}
       </div>
     </li>`).join('') || '<li class="muted">Belum ada pembelian</li>';
 
@@ -677,8 +677,33 @@ $('riwayat').addEventListener('click', (e) => {
     if (rec) openEditorEdit(rec);
   } else if (e.target.dataset.revisi != null) {
     toggleRevisi(e.target.closest('li'), Number(e.target.dataset.revisi));
+  } else if (e.target.dataset.foto != null) {
+    bukaFoto(e.target.dataset.foto, e.target);
   }
 });
+
+// Foto di store private dibuka lewat server dengan token; foto lama (public) langsung dari URL-nya.
+async function urlFoto(url, headers = authHeaders()) {
+  if (!url?.startsWith('/api/foto-lihat')) return url;
+  const r = await fetch(url, { headers });
+  if (!r.ok) throw new Error(r.status === 401 ? 'Token aplikasi salah.' : `Foto tidak bisa dimuat (${r.status}).`);
+  return URL.createObjectURL(await r.blob());
+}
+async function bukaFoto(url, tombol) {
+  const label = tombol.textContent;
+  tombol.textContent = 'Memuat…';
+  try {
+    const u = await urlFoto(url);
+    const link = Object.assign(document.createElement('a'), { href: u, target: '_blank', rel: 'noopener' });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    tombol.textContent = label;
+  } catch (err) {
+    tombol.textContent = err.message;
+    setTimeout(() => { tombol.textContent = label; }, 2500);
+  }
+}
 
 // ---------- before / after revisi ----------
 async function toggleRevisi(li, pembelianId) {

@@ -135,3 +135,25 @@ test('error server menampilkan detail singkat', async () => {
   assert.match(d.state.statuses.at(-1)[1], /Terjadi kesalahan di server.: relation "x" does not exist/);
   assert.equal(d.getDb().outbox.length, 1, 'data tidak hilang');
 });
+
+test('Blob private: upload memberi alamat lewat server, foto bisa dibuka dengan token', async () => {
+  const q = async (t, p = []) => (await pg.query(t, p)).rows;
+  const disimpan = new Map();
+  h = makeHandlers({
+    getQuery: () => q,
+    putBlob: async (path, data) => { const url = 'https://abc.private.blob.vercel-storage.com/' + path; disimpan.set(url, data); return { url, access: 'private' }; },
+    getBlob: async (url) => (disimpan.has(url) ? { stream: new Blob([disimpan.get(url)]).stream(), contentType: 'image/jpeg' } : null),
+    env: { APP_TOKEN: 'tok' },
+  });
+  const d = deviceWithPurchase({ withFoto: true });
+  await syncNow(d.deps({ fetch: fakeFetch() }));
+  const url = d.getDb().pembelian[0].fotoUrl;
+  assert.match(url, /^\/api\/foto-lihat\?u=https%3A%2F%2Fabc\.private\.blob\.vercel-storage\.com/);
+  const lihat = (hdr) => h.getFotoLihat(new Request('https://app.test' + url, { headers: hdr }));
+  assert.equal((await lihat({})).status, 401, 'tanpa token ditolak');
+  const ok = await lihat({ 'x-app-token': 'tok' });
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.arrayBuffer()).byteLength, 3);
+  const asing = await h.getFotoLihat(new Request('https://app.test/api/foto-lihat?u=https%3A%2F%2Fevil.example.com%2Fx', { headers: { 'x-app-token': 'tok' } }));
+  assert.equal(asing.status, 400, 'hanya alamat Vercel Blob');
+});

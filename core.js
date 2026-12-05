@@ -335,7 +335,7 @@ export function validatePayload(body) {
   const v = validateCommon(body);
   if (!v.ok) return v;
   const { fotoUrl, rawText } = body;
-  if (fotoUrl != null && (typeof fotoUrl !== 'string' || !/^(https:\/\/|\/dev-foto\/)/.test(fotoUrl))) return fail('fotoUrl tidak valid.');
+  if (fotoUrl != null && (typeof fotoUrl !== 'string' || !/^(https:\/\/|\/dev-foto\/|\/api\/foto-lihat\?u=)/.test(fotoUrl))) return fail('fotoUrl tidak valid.');
   v.value.fotoUrl = fotoUrl ?? null;
   v.value.rawText = String(rawText ?? '').slice(0, 20000);
   const ocrErr = checkOcr(body.ocr ?? null, body.ocrGt ?? null);

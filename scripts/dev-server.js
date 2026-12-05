@@ -44,6 +44,7 @@ const routes = {
   'GET /api/health': handlers.healthHandler,
   'GET /api/laporan': handlers.getLaporanHandler,
   'POST /api/pembelian-foto': handlers.postFotoSusulan,
+  'GET /api/foto-lihat': handlers.getFotoLihat,
   'POST /api/master-login': handlers.postMasterLogin,
   'GET /api/master-table': handlers.getMasterTable,
   'POST /api/master-action': handlers.postMasterAction,

@@ -40,6 +40,16 @@ async function loadSharp() {
 
 async function fetchImage(url) {
   if (url.startsWith('/dev-foto/')) return readFile(join(root, '.data', 'foto', url.slice('/dev-foto/'.length)));
+  if (url.startsWith('/api/foto-lihat')) {
+    // foto di Blob private: unduh dengan token Blob dari .env
+    const asli = new URL(url, 'http://x').searchParams.get('u');
+    const token = process.env.BLOB_READ_WRITE_TOKEN;
+    if (!token) throw new Error('foto private butuh BLOB_READ_WRITE_TOKEN di .env');
+    const { get } = await import('@vercel/blob');
+    const r = await get(asli, { access: 'private', token });
+    if (!r || r.statusCode !== 200) throw new Error('foto tidak ditemukan');
+    return Buffer.from(await new Response(r.stream).arrayBuffer());
+  }
   const r = await fetch(url);
   if (!r.ok) throw new Error(`gagal unduh ${url}: ${r.status}`);
   return Buffer.from(await r.arrayBuffer());

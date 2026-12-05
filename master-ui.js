@@ -110,7 +110,7 @@ const LONG = /^(detail|alasan|teks_nota|nama|produk|supplier|di_nota)$/;
 
 function cell(key, v) {
   if (v === null || v === undefined || v === '') return '<td class="muted">—</td>';
-  if (key === 'foto_url') return `<td><a href="${esc(v)}" target="_blank" rel="noopener">foto</a></td>`;
+  if (key === 'foto_url') return `<td><button class="btn small" data-foto="${esc(v)}">foto</button></td>`;
   if (typeof v === 'boolean') return `<td>${v ? 'ya' : 'tidak'}</td>`;
   if (NUMERIC.test(key) && !Number.isNaN(Number(v))) return `<td class="n">${Number(v).toLocaleString('id-ID')}</td>`;
   return `<td class="${LONG.test(key) ? 'long' : ''}">${esc(v)}</td>`;
@@ -139,6 +139,23 @@ function renderTable() {
 async function onTableClick(e) {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.dataset.foto) {
+    // foto private dibuka dengan token sesi master
+    const url = b.dataset.foto;
+    try {
+      let src = url;
+      if (url.startsWith('/api/foto-lihat')) {
+        const r = await fetch(url, { headers: { 'x-master-token': getToken() } });
+        if (!r.ok) throw new Error(`Foto tidak bisa dimuat (${r.status}).`);
+        src = URL.createObjectURL(await r.blob());
+      }
+      const a = Object.assign(document.createElement('a'), { href: src, target: '_blank', rel: 'noopener' });
+      document.body.append(a); a.click(); a.remove();
+    } catch (err) {
+      $('master-info').textContent = err.message;
+    }
+    return;
+  }
   if (b.dataset.gabung) {
     gabungDari = { id: Number(b.dataset.gabung), nama: b.dataset.nama };
     $('gabung-dari').textContent = gabungDari.nama;

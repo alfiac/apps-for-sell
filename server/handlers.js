@@ -89,7 +89,9 @@ export function makeHandlers(deps) {
         contentType: type,
         addRandomSuffix: true,
       });
-      return json({ url: blob.url }, 201);
+      // store private: foto hanya bisa dibuka lewat server aplikasi (perlu token)
+      const url = blob.access === 'private' ? `/api/foto-lihat?u=${encodeURIComponent(blob.url)}` : blob.url;
+      return json({ url }, 201);
     } catch (err) {
       return serverError(err);
     }
@@ -148,13 +150,34 @@ export function makeHandlers(deps) {
     const denied = checkToken(request, env);
     if (denied) return denied;
     const b = await request.json().catch(() => null);
-    if (!b || typeof b.clientId !== 'string' || typeof b.fotoUrl !== 'string' || !/^(https:\/\/|\/dev-foto\/)/.test(b.fotoUrl)) {
+    if (!b || typeof b.clientId !== 'string' || typeof b.fotoUrl !== 'string' || !/^(https:\/\/|\/dev-foto\/|\/api\/foto-lihat\?u=)/.test(b.fotoUrl)) {
       return json({ error: 'clientId dan fotoUrl wajib.' }, 400);
     }
     try {
       const rows = await (await db())('UPDATE pembelian SET foto_url = COALESCE(foto_url, $2) WHERE client_id = $1 RETURNING id', [b.clientId, b.fotoUrl]);
       if (!rows.length) return json({ error: 'Pembelian belum ada di server.' }, 404);
       return json({ id: Number(rows[0].id) });
+    } catch (err) {
+      return serverError(err);
+    }
+  }
+
+  // GET /api/foto-lihat?u=<url blob private>: tampilkan foto nota (token aplikasi atau sesi master)
+  async function getFotoLihat(request) {
+    const bolehMaster = masterSecret() && verifyMasterToken(request.headers.get('x-master-token'), masterSecret());
+    if (!bolehMaster) {
+      const denied = checkToken(request, env);
+      if (denied) return denied;
+    }
+    const u = new URL(request.url).searchParams.get('u') ?? '';
+    let host = '';
+    try { host = new URL(u).hostname; } catch { /* abaikan */ }
+    if (!host.endsWith('.blob.vercel-storage.com')) return json({ error: 'Alamat foto tidak valid.' }, 400);
+    if (!deps.getBlob) return json({ error: 'Penyimpanan foto belum diatur.' }, 503);
+    try {
+      const f = await deps.getBlob(u);
+      if (!f) return json({ error: 'Foto tidak ditemukan.' }, 404);
+      return new Response(f.stream, { headers: { 'content-type': f.contentType || 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
     } catch (err) {
       return serverError(err);
     }
@@ -227,6 +250,6 @@ export function makeHandlers(deps) {
 
   return {
     getStateHandler, postPembelian, postFoto, postEdit, postOpname, getRevisiHandler, healthHandler,
-    postMasterLogin, getMasterTable, postMasterAction, getLaporanHandler, postFotoSusulan,
+    postMasterLogin, getMasterTable, postMasterAction, getLaporanHandler, postFotoSusulan, getFotoLihat,
   };
 }
