@@ -22,10 +22,10 @@
   <main class="content">
     <!-- header menyatu dengan halaman: tanpa bilah, ikut tergulir -->
     <div class="topbar">
-      <div class="brand">
+      <button class="brand" id="ke-beranda" aria-label="Ke beranda">
         <img src="/icons/icon-192.png" alt="" width="26" height="26" />
         <span>Kulak Stok</span>
-      </div>
+      </button>
       <button id="sync-status" data-state="busy" aria-haspopup="dialog" title="Status sinkron, ketuk untuk detail">Memuat…</button>
     </div>
 
@@ -34,8 +34,108 @@
       <button id="btn-tutup-hint" class="link">Tutup</button>
     </div>
 
+    <!-- BERANDA: semua menu -->
+    <section id="tab-beranda" class="tab active">
+      <h1 class="page-title" id="sapaan">Selamat datang</h1>
+      <div class="ringkas-beranda card" id="ringkas-beranda"></div>
+      <div class="tiles">
+        <div class="tile-wrap">
+          <button class="tile" data-go="input">
+            <span class="tile-ico"><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg></span>
+            <span class="tile-teks"><strong>Foto nota belanja</strong><small>Potret nota, teksnya dibaca otomatis</small></span>
+          </button>
+          <button class="tile-help" data-bantuan="input" aria-label="Bantuan: Foto nota belanja">?</button>
+        </div>
+        <div class="tile-wrap">
+          <button class="tile" data-act="manual">
+            <span class="tile-ico"><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg></span>
+            <span class="tile-teks"><strong>Catat tanpa foto</strong><small>Ketik barang yang dibeli satu per satu</small></span>
+          </button>
+          <button class="tile-help" data-bantuan="nota" aria-label="Bantuan: Catat tanpa foto">?</button>
+        </div>
+        <div class="tile-wrap">
+          <button class="tile" data-go="data">
+            <span class="tile-ico"><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7l8-4 8 4-8 4-8-4zM4 7v10l8 4 8-4V7M12 11v10"/></svg></span>
+            <span class="tile-teks"><strong>Stok & riwayat</strong><small>Lihat stok Toko A dan B, ubah catatan</small></span>
+          </button>
+          <button class="tile-help" data-bantuan="data" aria-label="Bantuan: Stok & riwayat">?</button>
+        </div>
+        <div class="tile-wrap">
+          <button class="tile" data-go="laporan">
+            <span class="tile-ico"><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>
+            <span class="tile-teks"><strong>Laporan pengeluaran</strong><small>Total belanja per bulan dan per toko</small></span>
+          </button>
+          <button class="tile-help" data-bantuan="laporan" aria-label="Bantuan: Laporan pengeluaran">?</button>
+        </div>
+        <div class="tile-wrap">
+          <button class="tile" data-act="contoh">
+            <span class="tile-ico"><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/><path d="M7.5 15h9"/></svg></span>
+            <span class="tile-teks"><strong>Coba contoh nota</strong><small>Latihan memakai foto nota contoh</small></span>
+          </button>
+          <button class="tile-help" data-bantuan="contoh" aria-label="Bantuan: Coba contoh nota">?</button>
+        </div>
+        <div class="tile-wrap">
+          <button class="tile" data-go="master">
+            <span class="tile-ico"><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+            <span class="tile-teks"><strong>Master data</strong><small>Semua isi database, khusus pemilik</small></span>
+          </button>
+          <button class="tile-help" data-bantuan="master" aria-label="Bantuan: Master data">?</button>
+        </div>
+        <div class="tile-wrap">
+          <button class="tile" data-go="pengaturan">
+            <span class="tile-ico"><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></span>
+            <span class="tile-teks"><strong>Pengaturan</strong><small>Token, ukuran teks, tema, posisi tombol</small></span>
+          </button>
+          <button class="tile-help" data-bantuan="pengaturan" aria-label="Bantuan: Pengaturan">?</button>
+        </div>
+        <div class="tile-wrap">
+          <button class="tile" data-act="tur">
+            <span class="tile-ico"><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.6 1.3c0 1.7-2.1 2.2-2.1 3.7M12 17.5v.01"/></svg></span>
+            <span class="tile-teks"><strong>Cara pakai</strong><small>Penjelasan singkat aplikasi ini</small></span>
+          </button>
+          <button class="tile-help" data-bantuan="beranda" aria-label="Bantuan: Cara pakai">?</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- LAPORAN PENGELUARAN -->
+    <section id="tab-laporan" class="tab">
+      <h1 class="page-title">Laporan pengeluaran</h1>
+      <div class="chips" id="lap-periode" role="tablist" aria-label="Pilih periode">
+        <button data-periode="7-hari">7 hari</button>
+        <button data-periode="bulan-ini" aria-selected="true">Bulan ini</button>
+        <button data-periode="bulan-lalu">Bulan lalu</button>
+        <button data-periode="3-bulan">3 bulan</button>
+        <button data-periode="tahun-ini">Tahun ini</button>
+        <button data-periode="semua">Semua</button>
+      </div>
+      <p id="lap-info" class="muted small"></p>
+      <div class="stat-grid" id="lap-stat"></div>
+      <div class="card">
+        <div class="card-head"><h2 id="lap-grafik-judul">Belanja per hari</h2></div>
+        <div class="bars" id="lap-grafik"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Per toko</h2></div>
+        <div id="lap-toko"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Per supplier</h2></div>
+        <div class="table-scroll"><table class="grid-table" id="lap-supplier"></table></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Barang dengan belanja terbesar</h2></div>
+        <div class="table-scroll"><table class="grid-table" id="lap-produk"></table></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Perubahan harga beli</h2></div>
+        <p class="muted small">Harga pertama dibanding harga terakhir di periode ini.</p>
+        <div class="table-scroll"><table class="grid-table" id="lap-harga"></table></div>
+      </div>
+    </section>
+
     <!-- 1. FOTO -> OCR -> koreksi teks per baris -->
-    <section id="tab-input" class="tab active">
+    <section id="tab-input" class="tab">
       <h1 class="page-title">Foto nota</h1>
       <p class="page-sub">Potret nota belanja. Teksnya dibaca otomatis, lalu Anda cek per baris.</p>
 
@@ -255,7 +355,13 @@
       </div>
       <div class="card">
         <h2>Tampilan</h2>
-        <div class="seg-label">Tema</div>
+        <div class="seg-label">Ukuran teks</div>
+        <div class="segmented tiga" role="radiogroup" aria-label="Ukuran teks" id="pilih-teks">
+          <button type="button" class="seg" data-teks="normal" role="radio">Normal</button>
+          <button type="button" class="seg" data-teks="besar" role="radio">Besar</button>
+          <button type="button" class="seg" data-teks="sangat" role="radio">Sangat besar</button>
+        </div>
+        <div class="seg-label" style="margin-top:12px">Tema</div>
         <div class="segmented tiga" role="radiogroup" aria-label="Tema" id="pilih-tema">
           <button type="button" class="seg" data-tema="auto" role="radio">Otomatis</button>
           <button type="button" class="seg" data-tema="light" role="radio">Terang</button>
@@ -269,6 +375,11 @@
           <button type="button" class="seg" data-posisi="kanan-bawah" role="radio">Kanan bawah</button>
         </div>
         <p class="muted small">Atau tahan tombol menu sebentar, lalu geser ke mana saja. Posisi tersimpan di perangkat ini.</p>
+      </div>
+      <div class="card">
+        <h2>Bantuan</h2>
+        <p class="muted">Penjelasan singkat muncul sekali di setiap halaman. Tombol <strong>?</strong> di judul halaman membukanya lagi.</p>
+        <div class="actions"><button type="button" id="reset-bantuan" class="btn">Tampilkan semua penjelasan lagi</button></div>
       </div>
       <div class="card">
         <h2>Aplikasi</h2>
@@ -290,6 +401,8 @@
       <button class="sheet-close" data-close aria-label="Tutup menu">✕</button>
     </div>
     <div class="menu-grid">
+      <button class="menu-item" data-go="beranda"><span class="mi-ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></span><span><strong>Beranda</strong><small>Semua menu</small></span></button>
+      <button class="menu-item" data-go="laporan"><span class="mi-ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><span><strong>Laporan</strong><small>Pengeluaran belanja</small></span></button>
       <button class="menu-item" data-go="input"><span class="mi-ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg></span><span><strong>Foto nota</strong><small>Potret dan baca nota</small></span></button>
       <button class="menu-item" data-go="nota"><span class="mi-ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-2-1.3L14 21l-2-1.3L10 21l-2-1.3L6 21z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></span><span><strong>Nota</strong><small>Cek barang, simpan</small></span></button>
       <button class="menu-item" data-go="data"><span class="mi-ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7l8-4 8 4-8 4-8-4zM4 7v10l8 4 8-4V7M12 11v10"/></svg></span><span><strong>Stok & riwayat</strong><small>Toko A, Toko B, opname</small></span></button>
@@ -307,6 +420,15 @@
     </div>
     <p class="muted">Foto nota simulasi untuk mencoba OCR. Tidak ada yang tersimpan sampai Anda menekan Simpan.</p>
     <div class="contoh-grid" id="contoh-list"></div>
+  </dialog>
+
+  <dialog id="bantuan" class="sheet" aria-labelledby="bantuan-judul">
+    <div class="sheet-head">
+      <strong id="bantuan-judul">Bantuan</strong>
+      <button class="sheet-close" data-close aria-label="Tutup">✕</button>
+    </div>
+    <div id="bantuan-isi" class="bantuan-isi"></div>
+    <div class="actions" style="margin-top:12px"><button class="btn primary block" data-close>Mengerti</button></div>
   </dialog>
 
   <dialog id="status-dlg" class="sheet" aria-label="Status sinkron">

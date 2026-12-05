@@ -289,3 +289,20 @@ export async function getRevisi(q, pembelianId) {
     ORDER BY dibuat_pada DESC, id DESC
   `, [pembelianId]);
 }
+
+// Data mentah untuk laporan pengeluaran dalam rentang tanggal (dihitung di klien dengan rekapPengeluaran).
+export async function getLaporan(q, { dari, sampai, limit = 5000 } = {}) {
+  const rows = await q(`
+    SELECT b.id, to_char(b.tanggal, 'YYYY-MM-DD') AS tanggal, b.supplier, b.toko_kode AS toko, b.total,
+           COALESCE(json_agg(json_build_object('nama', p.nama, 'qty', i.qty, 'harga', i.harga) ORDER BY i.id)
+                    FILTER (WHERE i.id IS NOT NULL), '[]') AS items
+    FROM pembelian b
+    LEFT JOIN pembelian_item i ON i.pembelian_id = b.id
+    LEFT JOIN produk p ON p.id = i.produk_id
+    WHERE ($1::date IS NULL OR b.tanggal >= $1::date) AND ($2::date IS NULL OR b.tanggal <= $2::date)
+    GROUP BY b.id
+    ORDER BY b.tanggal, b.id
+    LIMIT $3
+  `, [dari || null, sampai || null, limit]);
+  return { pembelian: rows, terpotong: rows.length >= limit };
+}

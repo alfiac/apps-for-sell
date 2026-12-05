@@ -42,6 +42,7 @@ const routes = {
   'POST /api/opname': handlers.postOpname,
   'GET /api/revisi': handlers.getRevisiHandler,
   'GET /api/health': handlers.healthHandler,
+  'GET /api/laporan': handlers.getLaporanHandler,
   'POST /api/master-login': handlers.postMasterLogin,
   'GET /api/master-table': handlers.getMasterTable,
   'POST /api/master-action': handlers.postMasterAction,

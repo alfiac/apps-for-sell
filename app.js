@@ -9,6 +9,8 @@ import { fotoPut, fotoGet, fotoDel, prepareImage } from './idb.js';
 import { syncNow } from './sync.js';
 import { initMaster, openMaster } from './master-ui.js';
 import { initFab } from './fab.js';
+import { pasangTombolBantuan, bukaBantuan, bantuanPertamaKali, resetBantuan } from './bantuan.js';
+import { initLaporan, muatLaporan, ringkasBulanIni } from './laporan-ui.js';
 
 const STORAGE_KEY = 'kulak-db-v1';
 const TOKEN_KEY = 'kulak-token';
@@ -63,6 +65,9 @@ function showTab(name) {
   if (name === 'data') renderData();
   if (name === 'nota') renderEditor();
   if (name === 'master') openMaster();
+  if (name === 'laporan') muatLaporan();
+  if (name === 'beranda') renderBeranda();
+  bantuanPertamaKali(name);
   window.scrollTo({ top: 0 });
 }
 
@@ -88,6 +93,7 @@ async function openContoh() {
   const dlg = $('contoh');
   const list = $('contoh-list');
   dlg.showModal();
+  bantuanPertamaKali('contoh');
   if (list.childElementCount) return;
   try {
     const items = await (await fetch('/samples/index.json')).json();
@@ -784,8 +790,45 @@ fetch('/api/health').then((r) => r.json()).then((h) => {
 $('cari-stok').addEventListener('input', renderData);
 $('tampil-arsip').addEventListener('change', renderData);
 initMaster({ getDb: () => db, onChanged: runSync });
+initLaporan({ getDb: () => db, authHeaders });
+pasangTombolBantuan();
+
+// ---------- beranda ----------
+function renderBeranda() {
+  const jam = new Date().getHours();
+  $('sapaan').textContent = jam < 11 ? 'Selamat pagi' : jam < 15 ? 'Selamat siang' : jam < 18 ? 'Selamat sore' : 'Selamat malam';
+  const r = ringkasBulanIni(db);
+  $('ringkas-beranda').innerHTML = `
+    <div><small>Belanja bulan ini</small><strong>${rp(r.total)}</strong><small>${num(r.nota)} nota</small></div>
+    ${r.antrean ? `<div class="antrean-info">${num(r.antrean)} catatan menunggu dikirim</div>` : ''}`;
+}
+document.querySelector('#tab-beranda .tiles').addEventListener('click', (e) => {
+  const t = e.target.closest('.tile');
+  if (!t) return;
+  if (t.dataset.go) showTab(t.dataset.go);
+  else if (t.dataset.act === 'manual') openEditorNew([blankRow(), blankRow(), blankRow()], null);
+  else if (t.dataset.act === 'contoh') openContoh();
+  else if (t.dataset.act === 'tur') bukaBantuan('beranda');
+});
+$('ke-beranda').addEventListener('click', () => showTab('beranda'));
+$('reset-bantuan').addEventListener('click', () => { resetBantuan(); bukaBantuan(currentTab); });
+
+// ---------- ukuran teks ----------
+function terapkanTeks(v) {
+  document.documentElement.dataset.teks = v;
+  document.querySelectorAll('#pilih-teks .seg').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.teks === v)));
+}
+let ukuranTeks = 'normal';
+try { ukuranTeks = localStorage.getItem('kulak-teks') || 'normal'; } catch { /* abaikan */ }
+terapkanTeks(ukuranTeks);
+$('pilih-teks').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-teks]');
+  if (!b) return;
+  try { localStorage.setItem('kulak-teks', b.dataset.teks); } catch { /* abaikan */ }
+  terapkanTeks(b.dataset.teks);
+});
 
 renderBaris();
 showFotoCard(false);
-showTab('input');
+showTab('beranda');
 runSync();

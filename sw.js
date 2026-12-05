@@ -2,10 +2,10 @@
 // - File aplikasi: ambil dari jaringan dulu (selalu versi terbaru), cadangan dari cache saat offline.
 // - Mesin OCR dari CDN (tesseract): simpan di cache setelah dipakai sekali, supaya OCR jalan offline.
 // - /api/*: tidak pernah di-cache.
-const VERSION = 'kulak-v8';
+const VERSION = 'kulak-v9';
 const SHELL = [
   '/', '/index.html', '/styles.css', '/app.js', '/core.js', '/idb.js', '/sync.js',
-  '/master-ui.js', '/fab.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png',
+  '/master-ui.js', '/fab.js', '/bantuan.js', '/laporan-ui.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png',
 ];
 const CDN_HOSTS = ['cdn.jsdelivr.net', 'unpkg.com', 'tessdata.projectnaptha.com'];
 

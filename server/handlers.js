@@ -1,5 +1,5 @@
 import { validatePayload, validateEditPayload, validateOpnamePayload } from '../core.js';
-import { savePembelian, getState, editPembelian, saveOpname, getRevisi } from './repo.js';
+import { savePembelian, getState, editPembelian, saveOpname, getRevisi, getLaporan } from './repo.js';
 import { json, checkToken, serverError } from './http.js';
 import { makeMasterToken, verifyMasterToken, checkPassword, listTable, mergeProduk, setAktif, TABLES } from './master.js';
 
@@ -137,6 +137,19 @@ export function makeHandlers(deps) {
     }
   }
 
+  // GET /api/laporan?dari=YYYY-MM-DD&sampai=YYYY-MM-DD
+  async function getLaporanHandler(request) {
+    const denied = checkToken(request, env);
+    if (denied) return denied;
+    const p = new URL(request.url).searchParams;
+    const tgl = (v) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+    try {
+      return json(await getLaporan(await db(), { dari: tgl(p.get('dari')), sampai: tgl(p.get('sampai')) }));
+    } catch (err) {
+      return serverError(err);
+    }
+  }
+
   // ---------- master ----------
   const tx = async () => {
     if (deps.ensureSchema) await deps.ensureSchema();
@@ -191,6 +204,6 @@ export function makeHandlers(deps) {
 
   return {
     getStateHandler, postPembelian, postFoto, postEdit, postOpname, getRevisiHandler, healthHandler,
-    postMasterLogin, getMasterTable, postMasterAction,
+    postMasterLogin, getMasterTable, postMasterAction, getLaporanHandler,
   };
 }

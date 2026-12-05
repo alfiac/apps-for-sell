@@ -552,3 +552,82 @@ export function checkOcr(ocr, gt) {
   }
   return null;
 }
+
+// ---------- Laporan pengeluaran ----------
+// pembelian: [{ tanggal, supplier, tokoSimpan|toko, total, items: [{ nama, qty, harga }] }]
+// dari/sampai: 'YYYY-MM-DD' (inklusif)
+export function rekapPengeluaran(pembelian, dari, sampai) {
+  const list = (pembelian ?? [])
+    .map((p) => ({ ...p, tanggal: String(p.tanggal).slice(0, 10), toko: p.tokoSimpan ?? p.toko, total: Number(p.total) }))
+    .filter((p) => (!dari || p.tanggal >= dari) && (!sampai || p.tanggal <= sampai))
+    .sort((a, b) => (a.tanggal < b.tanggal ? -1 : a.tanggal > b.tanggal ? 1 : 0));
+
+  const tambah = (map, key, nilai, extra = {}) => {
+    const cur = map.get(key) ?? { total: 0, nota: 0, ...extra };
+    cur.total += nilai;
+    cur.nota += 1;
+    map.set(key, cur);
+  };
+  const perHari = new Map();
+  const perBulan = new Map();
+  const perSupplier = new Map();
+  const perToko = { A: 0, B: 0 };
+  const produk = new Map(); // key -> { nama, total, qty, harga: [{tanggal, harga}] }
+
+  for (const p of list) {
+    tambah(perHari, p.tanggal, p.total);
+    tambah(perBulan, p.tanggal.slice(0, 7), p.total);
+    tambah(perSupplier, (p.supplier || '').trim() || '(tanpa nama)', p.total);
+    if (p.toko in perToko) perToko[p.toko] += p.total;
+    for (const it of p.items ?? []) {
+      const k = normKey(it.nama);
+      const cur = produk.get(k) ?? { nama: it.nama, total: 0, qty: 0, harga: [] };
+      cur.total += Number(it.qty) * Number(it.harga);
+      cur.qty += Number(it.qty);
+      cur.harga.push({ tanggal: p.tanggal, harga: Number(it.harga) });
+      produk.set(k, cur);
+    }
+  }
+
+  const total = list.reduce((s, p) => s + p.total, 0);
+  const urut = (map, keyName) => [...map.entries()].map(([k, v]) => ({ [keyName]: k, ...v }));
+  const produkList = [...produk.values()];
+  const perubahanHarga = produkList
+    .filter((p) => p.harga.length >= 2)
+    .map((p) => {
+      const awal = p.harga[0].harga;
+      const akhir = p.harga[p.harga.length - 1].harga;
+      return { nama: p.nama, awal, akhir, selisih: akhir - awal, persen: awal ? ((akhir - awal) / awal) * 100 : 0 };
+    })
+    .filter((p) => p.selisih !== 0)
+    .sort((a, b) => Math.abs(b.persen) - Math.abs(a.persen));
+
+  return {
+    dari, sampai, total,
+    jumlahNota: list.length,
+    rataPerNota: list.length ? total / list.length : 0,
+    perHari: urut(perHari, 'tanggal'),
+    perBulan: urut(perBulan, 'bulan'),
+    perSupplier: urut(perSupplier, 'nama').sort((a, b) => b.total - a.total),
+    perToko,
+    produkTerbesar: produkList.map(({ harga, ...p }) => p).sort((a, b) => b.total - a.total),
+    perubahanHarga,
+  };
+}
+
+// Rentang tanggal untuk pilihan periode laporan. hariIni: 'YYYY-MM-DD'
+export function rentangPeriode(periode, hariIni) {
+  const [y, m] = hariIni.split('-').map(Number);
+  const pad = (n) => String(n).padStart(2, '0');
+  const akhirBulan = (yy, mm) => new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+  const geser = (yy, mm, d) => { const t = new Date(Date.UTC(yy, mm - 1 + d, 1)); return [t.getUTCFullYear(), t.getUTCMonth() + 1]; };
+  if (periode === 'bulan-ini') return { dari: `${y}-${pad(m)}-01`, sampai: hariIni };
+  if (periode === 'bulan-lalu') { const [yy, mm] = geser(y, m, -1); return { dari: `${yy}-${pad(mm)}-01`, sampai: `${yy}-${pad(mm)}-${pad(akhirBulan(yy, mm))}` }; }
+  if (periode === '3-bulan') { const [yy, mm] = geser(y, m, -2); return { dari: `${yy}-${pad(mm)}-01`, sampai: hariIni }; }
+  if (periode === 'tahun-ini') return { dari: `${y}-01-01`, sampai: hariIni };
+  if (periode === '7-hari') {
+    const t = new Date(`${hariIni}T00:00:00Z`); t.setUTCDate(t.getUTCDate() - 6);
+    return { dari: t.toISOString().slice(0, 10), sampai: hariIni };
+  }
+  return { dari: null, sampai: null }; // semua
+}
