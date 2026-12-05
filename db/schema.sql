@@ -149,3 +149,7 @@ CREATE INDEX IF NOT EXISTS stok_mutasi_produk_idx      ON stok_mutasi (produk_id
 CREATE INDEX IF NOT EXISTS stok_mutasi_waktu_idx       ON stok_mutasi (dibuat_pada DESC);
 CREATE INDEX IF NOT EXISTS alias_produk_produk_idx     ON alias_produk (produk_id);
 CREATE INDEX IF NOT EXISTS stok_opname_produk_idx      ON stok_opname (produk_id);
+
+-- ---------- v0.8: beberapa foto per nota (nota panjang) ----------
+ALTER TABLE pembelian ADD COLUMN IF NOT EXISTS foto_urls jsonb;
+UPDATE pembelian SET foto_urls = jsonb_build_array(foto_url) WHERE foto_urls IS NULL AND foto_url IS NOT NULL;

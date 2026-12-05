@@ -146,16 +146,25 @@ export function makeHandlers(deps) {
     }
   }
 
-  // POST /api/pembelian-foto { clientId, fotoUrl }: pasang foto yang menyusul ke pembelian yang sudah tersimpan
+  // POST /api/pembelian-foto { clientId, fotoUrls: [...] } (atau fotoUrl tunggal):
+  // pasang foto yang menyusul ke pembelian yang sudah tersimpan
   async function postFotoSusulan(request) {
     const denied = checkToken(request, env);
     if (denied) return denied;
     const b = await request.json().catch(() => null);
-    if (!b || typeof b.clientId !== 'string' || typeof b.fotoUrl !== 'string' || !/^(https:\/\/|\/dev-foto\/|\/api\/foto-lihat\?u=)/.test(b.fotoUrl)) {
-      return json({ error: 'clientId dan fotoUrl wajib.' }, 400);
+    const urls = Array.isArray(b?.fotoUrls) ? b.fotoUrls : typeof b?.fotoUrl === 'string' ? [b.fotoUrl] : [];
+    const ok = (u) => typeof u === 'string' && /^(https:\/\/|\/dev-foto\/|\/api\/foto-lihat\?u=)/.test(u);
+    if (!b || typeof b.clientId !== 'string' || !urls.length || urls.length > 5 || !urls.every(ok)) {
+      return json({ error: 'clientId dan fotoUrls wajib.' }, 400);
     }
     try {
-      const rows = await (await db())('UPDATE pembelian SET foto_url = COALESCE(foto_url, $2) WHERE client_id = $1 RETURNING id', [b.clientId, b.fotoUrl]);
+      const rows = await (await db())(
+        `UPDATE pembelian
+         SET foto_urls = COALESCE(foto_urls, CASE WHEN foto_url IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(foto_url) END) || $2::jsonb,
+             foto_url = COALESCE(foto_url, $3)
+         WHERE client_id = $1 RETURNING id`,
+        [b.clientId, JSON.stringify(urls), urls[0]],
+      );
       if (!rows.length) return json({ error: 'Pembelian belum ada di server.' }, 404);
       return json({ id: Number(rows[0].id) });
     } catch (err) {

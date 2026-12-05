@@ -27,6 +27,9 @@ export async function syncNow(deps) {
     return { gagal: r };
   };
 
+  // id foto per item; antrean lama di HP memakai fotoId tunggal
+  const idFoto = (item) => item.fotoIds ?? (item.fotoId ? [item.fotoId] : []);
+
   try {
     for (const item of [...db.outbox]) {
       const type = item.type ?? 'pembelian';
@@ -34,37 +37,48 @@ export async function syncNow(deps) {
       // foto yang menyusul untuk pembelian yang sudah tersimpan
       if (type === 'foto') {
         if (blobBelumSiap) continue;
-        const u = await uploadFoto(item.fotoId);
-        if (u.belumSiap) { blobBelumSiap = true; continue; }
-        if (u.gagal) return status('error', await errorText(u.gagal));
-        if (u.url) {
-          const r = await f('/api/pembelian-foto', { method: 'POST', headers: headers({ 'content-type': 'application/json' }), body: JSON.stringify({ clientId: item.clientId, fotoUrl: u.url }) });
+        const urls = [];
+        let berhenti = null;
+        for (const id of idFoto(item)) {
+          const u = await uploadFoto(id);
+          if (u.belumSiap) { blobBelumSiap = true; break; }
+          if (u.gagal) { berhenti = u.gagal; break; }
+          if (u.url) urls.push(u.url);
+        }
+        if (berhenti) return status('error', await errorText(berhenti));
+        if (blobBelumSiap) continue;
+        if (urls.length) {
+          const r = await f('/api/pembelian-foto', { method: 'POST', headers: headers({ 'content-type': 'application/json' }), body: JSON.stringify({ clientId: item.clientId, fotoUrls: urls }) });
           if (!r.ok && r.status !== 404) return status('error', await errorText(r));
         }
         db.outbox = db.outbox.filter((x) => x !== item);
-        await deps.fotoDel(item.fotoId).catch(() => {});
+        for (const id of idFoto(item)) await deps.fotoDel(id).catch(() => {});
         deps.saveDb();
         sent++;
         continue;
       }
 
-      // 1) upload foto dulu bila ada
-      let fotoNanti = null;
-      if (type === 'pembelian' && item.fotoId && !item.fotoUrl) {
-        const u = blobBelumSiap ? { belumSiap: true } : await uploadFoto(item.fotoId);
-        if (u.url) { item.fotoUrl = u.url; deps.saveDb(); }
-        else if (u.ditolak) item.fotoError = 'Foto ditolak server, pembelian dikirim tanpa foto.';
-        else if (u.belumSiap) { blobBelumSiap = true; fotoNanti = item.fotoId; }
-        else if (u.gagal) return status('error', await errorText(u.gagal));
+      // 1) upload semua foto dulu bila ada (url yang sudah berhasil disimpan, tidak diulang)
+      let fotoNanti = [];
+      const ids = type === 'pembelian' ? idFoto(item) : [];
+      if (ids.length) {
+        item.fotoUrls ??= item.fotoUrl ? [item.fotoUrl] : [];
+        for (const id of ids.slice(item.fotoUrls.length)) {
+          const u = blobBelumSiap ? { belumSiap: true } : await uploadFoto(id);
+          if (u.url) { item.fotoUrls.push(u.url); deps.saveDb(); }
+          else if (u.ditolak) item.fotoError = 'Sebagian foto ditolak server, pembelian dikirim tanpa foto itu.';
+          else if (u.belumSiap) { blobBelumSiap = true; fotoNanti.push(id); }
+          else if (u.gagal) return status('error', await errorText(u.gagal));
+        }
       }
 
       // 2) kirim ke endpoint sesuai jenis antrean
-      const { fotoId, fotoError, error, type: _t, ...body } = item;
+      const { fotoId, fotoIds, fotoUrl, fotoError, error, type: _t, ...body } = item;
       const r = await f(ENDPOINT[type] ?? ENDPOINT.pembelian, { method: 'POST', headers: headers({ 'content-type': 'application/json' }), body: JSON.stringify(body) });
       if (r.ok) {
         db.outbox = db.outbox.filter((x) => x !== item);
-        if (fotoNanti) db.outbox.push({ type: 'foto', clientId: item.clientId, fotoId: fotoNanti });
-        else if (fotoId) await deps.fotoDel(fotoId).catch(() => {});
+        if (fotoNanti.length) db.outbox.push({ type: 'foto', clientId: item.clientId, fotoIds: fotoNanti });
+        for (const id of ids) if (!fotoNanti.includes(id)) await deps.fotoDel(id).catch(() => {});
         deps.saveDb();
         sent++;
       } else if (r.status === 400 || (r.status === 404 && type === 'edit')) {

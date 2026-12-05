@@ -3,6 +3,7 @@
 Aplikasi input belanja / kulak:
 
 1. **Foto / scan** nota → OCR di perangkat (tesseract.js) → **koreksi teks per baris** dengan potongan gambar setiap baris (ketik persis seperti tercetak)
+   - **Nota panjang**: sampai 5 foto per nota ("+ Foto lanjutan"). Baris yang terfoto dua kali di bagian tumpang tindih dilewati otomatis.
 2. **Tabel nota editable**: cocokkan baris per baris dengan foto, baris salah ditandai merah, total hitungan dibandingkan dengan total di nota. Pilih simpan ke **Toko A** atau **Toko B**
 3. **Kamus alias**: nama di nota yang pernah dibetulkan (mis. `KOPI KPL API` → Kopi Kapal Api) otomatis dipetakan di nota berikutnya, plus saran produk yang mirip. Baris TOTAL terbaca otomatis sebagai total nota.
 4. **Edit setelah tersimpan** (wajib alasan, stok disesuaikan sebesar selisih, revisi dicatat) dan **stock opname** (set stok ke hasil hitung fisik, wajib alasan)

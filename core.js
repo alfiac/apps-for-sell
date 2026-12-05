@@ -256,7 +256,7 @@ export function summarizeRows(rows, totalNotaStr) {
 // ---------- Sinkron ke server ----------
 
 // Payload POST /api/pembelian. Dibuat di perangkat saat pembelian disimpan.
-export function buildPayload({ clientId, tanggal, supplier, tokoSimpan, items, rawText, fotoId, totalNota, ocr, ocrGt }) {
+export function buildPayload({ clientId, tanggal, supplier, tokoSimpan, items, rawText, fotoId, fotoIds, totalNota, ocr, ocrGt }) {
   return {
     type: 'pembelian',
     ocr: ocr ?? null,
@@ -267,8 +267,8 @@ export function buildPayload({ clientId, tanggal, supplier, tokoSimpan, items, r
     tokoSimpan,
     rawText: rawText ?? '',
     totalNota: totalNota ?? null,
-    fotoId: fotoId ?? null,
-    fotoUrl: null,
+    fotoIds: fotoIds ?? (fotoId ? [fotoId] : []),
+    fotoUrls: [],
     items: items.map((it) => ({ nama: String(it.nama).trim(), teks: String(it.teks ?? it.nama).trim(), qty: it.qty, harga: it.harga })),
   };
 }
@@ -335,8 +335,12 @@ export function validatePayload(body) {
   const v = validateCommon(body);
   if (!v.ok) return v;
   const { fotoUrl, rawText } = body;
-  if (fotoUrl != null && (typeof fotoUrl !== 'string' || !/^(https:\/\/|\/dev-foto\/|\/api\/foto-lihat\?u=)/.test(fotoUrl))) return fail('fotoUrl tidak valid.');
-  v.value.fotoUrl = fotoUrl ?? null;
+  // beberapa foto per nota (nota panjang); fotoUrl tunggal tetap diterima dari versi lama
+  const fotoUrls = Array.isArray(body.fotoUrls) && body.fotoUrls.length ? body.fotoUrls : fotoUrl ? [fotoUrl] : [];
+  if (fotoUrls.length > 5) return fail('Maksimal 5 foto per nota.');
+  if (fotoUrls.some((u) => typeof u !== 'string' || !/^(https:\/\/|\/dev-foto\/|\/api\/foto-lihat\?u=)/.test(u))) return fail('fotoUrl tidak valid.');
+  v.value.fotoUrls = fotoUrls;
+  v.value.fotoUrl = fotoUrls[0] ?? null;
   v.value.rawText = String(rawText ?? '').slice(0, 20000);
   const ocrErr = checkOcr(body.ocr ?? null, body.ocrGt ?? null);
   if (ocrErr) return fail(ocrErr);
@@ -392,7 +396,8 @@ export function fromServerState(state) {
       tokoSimpan: r.toko_kode,
       total: Number(r.total),
       totalNota: r.total_nota == null ? null : Number(r.total_nota),
-      fotoUrl: r.foto_url ?? null,
+      fotoUrls: Array.isArray(r.foto_urls) && r.foto_urls.length ? r.foto_urls : r.foto_url ? [r.foto_url] : [],
+      fotoUrl: (Array.isArray(r.foto_urls) && r.foto_urls[0]) || r.foto_url || null,
       revisi: Number(r.jumlah_revisi ?? 0),
       items: (r.items ?? []).map((it) => ({
         produkId: Number(it.produk_id), nama: it.nama, teks: it.teks_nota ?? it.nama, qty: Number(it.qty), harga: Number(it.harga),
@@ -540,6 +545,16 @@ function strip({ _k, _used, ...rest }) { return rest; }
 // Validasi data OCR untuk dataset. Mengembalikan pesan error atau null.
 export function checkOcr(ocr, gt) {
   if (ocr == null && gt == null) return null;
+  // format beberapa foto: { halaman: [{ width, height, lines }] } dengan gt = [[...], [...]]
+  if (ocr && Array.isArray(ocr.halaman)) {
+    if (ocr.halaman.length === 0 || ocr.halaman.length > 5) return 'ocr: jumlah halaman tidak valid.';
+    if (gt != null && (!Array.isArray(gt) || gt.length !== ocr.halaman.length)) return 'ocr_gt harus sejajar dengan halaman OCR.';
+    for (const [i, h] of ocr.halaman.entries()) {
+      const e = checkOcr(h, gt == null ? null : gt[i]);
+      if (e) return `halaman ${i + 1}: ${e}`;
+    }
+    return null;
+  }
   if (!ocr || typeof ocr !== 'object' || !Array.isArray(ocr.lines)) return 'ocr tidak valid.';
   if (ocr.lines.length > 400) return 'ocr terlalu banyak baris.';
   for (const l of ocr.lines) {
@@ -630,4 +645,24 @@ export function rentangPeriode(periode, hariIni) {
     return { dari: t.toISOString().slice(0, 10), sampai: hariIni };
   }
   return { dari: null, sampai: null }; // semua
+}
+
+// ---------- Beberapa foto per nota ----------
+const kunciBaris = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+// Foto lanjutan biasanya mengulang beberapa baris terakhir foto sebelumnya.
+// Kembalikan jumlah baris di awal 'berikut' yang sama dengan akhir 'sebelum' (maks 6, dicocokkan longgar).
+export function barisTumpangTindih(sebelum, berikut, maks = 6) {
+  const a = sebelum.map(kunciBaris).filter(Boolean);
+  const b = berikut.map(kunciBaris);
+  for (let m = Math.min(maks, a.length, b.length); m >= 1; m--) {
+    let cocok = true;
+    for (let i = 0; i < m; i++) {
+      const x = a[a.length - m + i];
+      const y = b[i];
+      if (!y || (x !== y && similarity(x, y) < 0.8)) { cocok = false; break; }
+    }
+    if (cocok) return m;
+  }
+  return 0;
 }

@@ -65,7 +65,8 @@ export const TABLES = {
              (SELECT count(*) FROM pembelian_item i WHERE i.pembelian_id = b.id) AS jumlah_item,
              (SELECT count(*) FROM pembelian_revisi r WHERE r.pembelian_id = b.id) AS revisi,
              COALESCE(jsonb_array_length(b.ocr -> 'lines'), 0) AS baris_ocr,
-             b.foto_url, to_char(b.dibuat_pada AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS dibuat
+             COALESCE(b.foto_urls, CASE WHEN b.foto_url IS NULL THEN NULL ELSE jsonb_build_array(b.foto_url) END) AS foto_urls,
+             to_char(b.dibuat_pada AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS dibuat
            FROM pembelian b`,
     cari: ['supplier', 'tanggal'],
     urut: 'id DESC',

@@ -1,5 +1,16 @@
 [
   {
+    "file": "nota-panjang-1.jpg",
+    "files": [
+      "nota-panjang-1.jpg",
+      "nota-panjang-2.jpg"
+    ],
+    "judul": "Nota panjang (2 foto)",
+    "ket": "Struk printer panjang, difoto 2 bagian yang sedikit tumpang tindih.",
+    "total": 1262300,
+    "jumlah_barang": 14
+  },
+  {
     "file": "nota-minimarket-berkah.jpg",
     "judul": "Minimarket (2 baris)",
     "ket": "Nama di baris atas, qty x harga di bawah. Bersih.",

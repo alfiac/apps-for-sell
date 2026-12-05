@@ -12,6 +12,32 @@ const pad = (l, r, w = 34) => l + ' '.repeat(Math.max(1, w - l.length - r.length
 // Isi nota: { nama, qty, satuan?, harga } -> baris teks sesuai gaya toko
 const NOTA = [
   {
+    file: 'nota-panjang-1.jpg',
+    files: ['nota-panjang-1.jpg', 'nota-panjang-2.jpg'],
+    judul: 'Nota panjang (2 foto)',
+    ket: 'Struk printer panjang, difoto 2 bagian yang sedikit tumpang tindih.',
+    gaya: 'satu-baris', miring: 0.8, pudar: 0.05, bintik: 0.05, cahaya: 0.2,
+    // potongan kertas (proporsi tinggi) untuk tiap foto; bagian tengah terfoto dua kali
+    potong: [[0, 0.6], [0.47, 1]],
+    header: ['TOKO GROSIR SEJAHTERA', 'Jl. Pasar Lama 3', '', '05-12-2026  Kasir: Budi'],
+    items: [
+      { nama: 'INDOMIE GRG', qty: 40, harga: 3100 },
+      { nama: 'MIE SEDAAP SOTO', qty: 20, harga: 3000 },
+      { nama: 'KOPI KPL API', qty: 10, harga: 1500 },
+      { nama: 'GULA PSR 1KG', qty: 5, harga: 17000 },
+      { nama: 'TEH BOTOL 450', qty: 24, harga: 3800 },
+      { nama: 'AQUA 600ML', qty: 24, harga: 3000 },
+      { nama: 'SBN LIFEBUOY', qty: 12, harga: 4300 },
+      { nama: 'RINSO 800G', qty: 6, harga: 21000 },
+      { nama: 'KECAP BANGO 520', qty: 4, harga: 24500 },
+      { nama: 'MNYK BIMOLI 2L', qty: 3, harga: 38500 },
+      { nama: 'SUSU KLG FF', qty: 12, harga: 12000 },
+      { nama: 'TLR AYAM 1KG', qty: 3, harga: 28000 },
+      { nama: 'BRS PANDAN 5KG', qty: 2, harga: 72000 },
+      { nama: 'TPG SEGITIGA 1KG', qty: 4, harga: 13000 },
+    ],
+  },
+  {
     file: 'nota-minimarket-berkah.jpg',
     judul: 'Minimarket (2 baris)',
     ket: 'Nama di baris atas, qty x harga di bawah. Bersih.',
@@ -113,7 +139,14 @@ for (const n of NOTA) {
   </svg>`;
   let receipt = sharp(Buffer.from(paper));
   if (n.buram) receipt = receipt.blur(n.buram);
-  const rec = await receipt.png().toBuffer();
+  const recPenuh = await receipt.png().toBuffer();
+  const bagian = n.potong ?? [[0, 1]];
+  for (const [bi, [dari, sampai]] of bagian.entries()) {
+  const top = Math.round(H * dari);
+  const rec = bagian.length > 1
+    ? await sharp(recPenuh).extract({ left: 0, top, width: W, height: Math.round(H * sampai) - top }).png().toBuffer()
+    : recPenuh;
+  const namaFile = n.files ? n.files[bi] : n.file;
   const rotated = await sharp(rec).rotate(n.miring, { background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
   const meta = await sharp(rotated).metadata();
 
@@ -150,12 +183,13 @@ for (const n of NOTA) {
     .png()
     .toBuffer();
   const img = await sharp(composed).resize({ width: 1100 }).jpeg({ quality: 82 }).toBuffer();
-  await writeFile(new URL(n.file, out), img);
-  console.log(`${n.file}: total ${rp(total)}, ${(img.length / 1024).toFixed(0)} KB`);
+  await writeFile(new URL(namaFile, out), img);
+  console.log(`${namaFile}: total ${rp(total)}, ${(img.length / 1024).toFixed(0)} KB`);
+  }
   n.total = total;
 }
 
-await writeFile(new URL('index.json', out), JSON.stringify(NOTA.map(({ file, judul, ket, total, items }) => ({
-  file, judul, ket, total, jumlah_barang: items.length,
+await writeFile(new URL('index.json', out), JSON.stringify(NOTA.map(({ file, files, judul, ket, total, items }) => ({
+  file, ...(files ? { files } : {}), judul, ket, total, jumlah_barang: items.length,
 })), null, 2) + '\n');
 console.log('samples/index.json diperbarui');

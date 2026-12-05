@@ -18,8 +18,8 @@ sup AS (
   RETURNING id
 ),
 p AS (
-  INSERT INTO pembelian (client_id, tanggal, supplier, toko_kode, total, foto_url, raw_text, total_nota, ocr, ocr_gt, supplier_id)
-  VALUES ($1, $2::date, $3, $4, $5, $6, $7, $9, $10::jsonb, $11::jsonb, (SELECT id FROM sup))
+  INSERT INTO pembelian (client_id, tanggal, supplier, toko_kode, total, foto_url, raw_text, total_nota, ocr, ocr_gt, supplier_id, foto_urls)
+  VALUES ($1, $2::date, $3, $4, $5, $6, $7, $9, $10::jsonb, $11::jsonb, (SELECT id FROM sup), $13::jsonb)
   ON CONFLICT (client_id) DO NOTHING
   RETURNING id
 ),
@@ -75,6 +75,7 @@ export async function savePembelian(q, v) {
   const rows = await q(SAVE_SQL, [
     v.clientId, v.tanggal, v.supplier, v.tokoSimpan, v.total, v.fotoUrl, v.rawText, JSON.stringify(items), v.totalNota ?? null,
     v.ocr ? JSON.stringify(v.ocr) : null, v.ocrGt ? JSON.stringify(v.ocrGt) : null, v.supplierKey ?? '',
+    v.fotoUrls?.length ? JSON.stringify(v.fotoUrls) : null,
   ]);
   const r = rows[0];
   if (r.pembelian_id == null) {
@@ -255,14 +256,14 @@ export async function getState(q, { limit = 200 } = {}) {
   `);
   const pembelian = await q(`
     SELECT b.id, b.client_id, to_char(b.tanggal, 'YYYY-MM-DD') AS tanggal, b.supplier, b.toko_kode, b.total,
-           b.total_nota, b.foto_url,
+           b.total_nota, b.foto_url, b.foto_urls,
            (SELECT count(*) FROM pembelian_revisi r WHERE r.pembelian_id = b.id) AS jumlah_revisi,
            COALESCE(json_agg(json_build_object(
              'produk_id', i.produk_id, 'nama', i.nama, 'teks_nota', i.teks_nota, 'qty', i.qty, 'harga', i.harga
            ) ORDER BY i.id) FILTER (WHERE i.id IS NOT NULL), '[]') AS items
     FROM (SELECT * FROM pembelian ORDER BY tanggal DESC, id DESC LIMIT $1) b
     LEFT JOIN pembelian_item i ON i.pembelian_id = b.id
-    GROUP BY b.id, b.client_id, b.tanggal, b.supplier, b.toko_kode, b.total, b.total_nota, b.foto_url
+    GROUP BY b.id, b.client_id, b.tanggal, b.supplier, b.toko_kode, b.total, b.total_nota, b.foto_url, b.foto_urls
     ORDER BY b.tanggal DESC, b.id DESC
   `, [limit]);
   const opname = await q(`

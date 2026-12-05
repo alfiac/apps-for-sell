@@ -164,12 +164,20 @@
 
       <figure id="foto-card" class="foto-card" hidden>
         <img id="foto-preview" alt="Foto nota" />
+        <div id="foto-strip" class="foto-strip" hidden></div>
         <figcaption>
           <span id="ocr-status" class="muted"></span>
-          <span class="actions">
-            <label for="foto-kamera" class="btn small" tabindex="0">Foto ulang</label>
-            <label for="foto" class="btn small" tabindex="0">Pilih gambar lain</label>
-          </span>
+          <div class="foto-aksi">
+            <div id="tambah-wrap" class="tambah-wrap">
+              <strong>Nota panjang?</strong>
+              <span class="muted small">Foto bagian berikutnya. Boleh sedikit tumpang tindih, baris yang sama dilewati otomatis.</span>
+              <span class="actions">
+                <label for="foto-kamera" class="btn small primary" tabindex="0" data-tambah>+ Foto lanjutan</label>
+                <label for="foto" class="btn small" tabindex="0" data-tambah>+ Dari galeri</label>
+              </span>
+            </div>
+            <button type="button" id="btn-ulang-foto" class="btn small ghost">Mulai ulang foto</button>
+          </div>
         </figcaption>
       </figure>
 
@@ -201,7 +209,7 @@
 
       <details class="nota-foto card" id="nota-foto-wrap">
         <summary>Lihat foto nota</summary>
-        <img id="nota-foto" alt="Foto nota untuk dicocokkan" hidden />
+        <div id="nota-foto" class="nota-foto-list" hidden></div>
         <p id="nota-foto-kosong" class="muted">Tidak ada foto. Cocokkan dengan nota fisik.</p>
       </details>
 

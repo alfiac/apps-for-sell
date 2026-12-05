@@ -3,7 +3,7 @@ import {
   applyPurchase, applyEdit, applyOpname,
   buildPayload, buildEditPayload, buildOpnamePayload,
   validateRow, rowsFromLines, summarizeRows, parseAngka,
-  detectTotal, bestMatch, diffItems,
+  detectTotal, bestMatch, diffItems, barisTumpangTindih,
 } from './core.js';
 import { fotoPut, fotoGet, fotoDel, prepareImage } from './idb.js';
 import { syncNow } from './sync.js';
@@ -44,9 +44,7 @@ const setToken = (t) => { try { localStorage.setItem(TOKEN_KEY, t); } catch { /*
 let db = loadDb();
 
 // Foto + OCR untuk nota yang sedang diinput
-let foto = null; // { id, url (object URL), width, height, bitmap }
-let ocrData = null; // { engine, lang, width, height, text, lines: [{ text, conf, bbox }] }
-let gtLines = null; // [{ text, abaikan }] sejajar dengan ocrData.lines
+let halaman = []; // foto-foto nota yang sedang diinput, lihat bagian FOTO
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -98,7 +96,7 @@ async function openContoh() {
   try {
     const items = await (await fetch('/samples/index.json')).json();
     list.innerHTML = items.map((s) => `
-      <button class="contoh-item" data-src="/samples/${esc(s.file)}">
+      <button class="contoh-item" data-src="/samples/${esc(s.file)}" data-files="${esc((s.files ?? [s.file]).join(','))}">
         <img src="/samples/${esc(s.file)}" alt="" loading="lazy" />
         <strong>${esc(s.judul)}</strong><small>${esc(s.ket)}</small>
       </button>`).join('');
@@ -111,27 +109,39 @@ $('contoh-list').addEventListener('click', async (e) => {
   if (!btn) return;
   $('contoh').close();
   showTab('input');
-  const blob = await (await fetch(btn.dataset.src)).blob();
-  const dt = new DataTransfer();
-  dt.items.add(new File([blob], btn.dataset.src.split('/').pop(), { type: blob.type || 'image/jpeg' }));
-  $('foto').files = dt.files;
-  $('foto').dispatchEvent(new Event('change'));
+  // contoh bisa terdiri dari beberapa foto (nota panjang): foto berikutnya diproses sebagai lanjutan
+  const files = btn.dataset.files.split(',');
+  for (const [i, nama] of files.entries()) {
+    const blob = await (await fetch('/samples/' + nama)).blob();
+    await prosesFoto(new File([blob], nama, { type: blob.type || 'image/jpeg' }), i > 0);
+  }
 });
 
-// ---------- 1. FOTO + OCR + koreksi per baris ----------
+// ---------- 1. FOTO + OCR + koreksi per baris (bisa beberapa foto untuk nota panjang) ----------
+// halaman: [{ foto: { id, url, width, height, bitmap }, ocr: { width, height, text, lines } | null, gt: [{ text, abaikan, dup }] }]
+const MAKS_FOTO = 5;
+let tambahHalaman = false; // true bila foto berikutnya ditambahkan sebagai lanjutan, bukan mengganti
+
 async function resetFoto() {
-  if (foto?.id) await fotoDel(foto.id).catch(() => {});
-  if (foto?.url) URL.revokeObjectURL(foto.url);
-  foto?.bitmap?.close?.();
-  foto = null;
-  ocrData = null;
-  gtLines = null;
+  for (const h of halaman) {
+    await fotoDel(h.foto.id).catch(() => {});
+    URL.revokeObjectURL(h.foto.url);
+    h.foto.bitmap?.close?.();
+  }
+  halaman = [];
 }
+const adaOcr = () => halaman.some((h) => h.ocr && h.ocr.lines.length);
 
 function showFotoCard(show) {
   $('foto-card').hidden = !show;
   $('foto-drop').hidden = show;
 }
+function renderStrip() {
+  $('foto-strip').hidden = halaman.length < 2;
+  $('foto-strip').innerHTML = halaman.map((h, i) => `<figure><img src="${h.foto.url}" alt="Foto ${i + 1}" /><figcaption>Foto ${i + 1}</figcaption></figure>`).join('');
+  $('tambah-wrap').hidden = halaman.length === 0 || halaman.length >= MAKS_FOTO;
+}
+
 // seret dan lepas foto (desktop)
 const drop = $('foto-drop');
 ['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('drag'); }));
@@ -146,6 +156,17 @@ drop.addEventListener('drop', (e) => {
   $('foto').dispatchEvent(new Event('change'));
 });
 
+// tombol "+ Foto lanjutan" / "+ Dari galeri": foto berikutnya ditambahkan, tidak mengganti
+document.querySelectorAll('label[data-tambah]').forEach((l) => l.addEventListener('click', () => { tambahHalaman = true; }));
+$('btn-ulang-foto').addEventListener('click', async () => {
+  await resetFoto();
+  $('foto').value = '';
+  $('ocr-status').textContent = '';
+  renderBaris();
+  renderStrip();
+  showFotoCard(false);
+});
+
 // kamera: teruskan ke input utama supaya diproses sama persis
 $('foto-kamera').addEventListener('change', (e) => {
   const file = e.target.files?.[0];
@@ -158,30 +179,38 @@ $('foto-kamera').addEventListener('change', (e) => {
 });
 // label tombol bisa dibuka dengan Enter/Spasi (keyboard)
 document.querySelectorAll('label[for="foto"], label[for="foto-kamera"]').forEach((l) => l.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $(l.htmlFor).click(); }
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (l.dataset.tambah !== undefined) tambahHalaman = true; $(l.htmlFor).click(); }
 }));
 
-$('foto').addEventListener('change', async (e) => {
+$('foto').addEventListener('change', (e) => {
   const file = e.target.files?.[0];
+  e.target.value = '';
   if (!file) return;
-  await resetFoto();
-  showFotoCard(true);
-  $('foto-preview').removeAttribute('src');
-  $('ocr-status').textContent = 'Memproses foto…';
-  renderBaris();
+  const lanjutan = tambahHalaman && halaman.length > 0;
+  tambahHalaman = false;
+  prosesFoto(file, lanjutan);
+});
 
-  let blob;
+// Proses satu foto: simpan, OCR, lalu tampilkan barisnya. lanjutan = tambahkan ke foto sebelumnya.
+async function prosesFoto(file, lanjutan) {
+  if (!lanjutan) await resetFoto();
+  if (halaman.length >= MAKS_FOTO) { $('ocr-status').textContent = `Maksimal ${MAKS_FOTO} foto per nota.`; return; }
+  const no = halaman.length + 1;
+  showFotoCard(true);
+  $('ocr-status').textContent = `Memproses foto ${no}…`;
+  if (!lanjutan) { $('foto-preview').removeAttribute('src'); renderBaris(); }
+
+  let hal;
   try {
     const img = await prepareImage(file);
-    blob = img.blob;
     const id = newId();
-    await fotoPut(id, blob);
-    foto = { id, url: URL.createObjectURL(blob), width: img.width, height: img.height, bitmap: await createImageBitmap(blob) };
-    $('foto-preview').src = foto.url;
-    showFotoCard(true);
+    await fotoPut(id, img.blob);
+    hal = { foto: { id, url: URL.createObjectURL(img.blob), width: img.width, height: img.height, bitmap: await createImageBitmap(img.blob), blob: img.blob }, ocr: null, gt: [] };
+    halaman.push(hal);
+    $('foto-preview').src = hal.foto.url;
+    renderStrip();
   } catch (err) {
-    showFotoCard(true);
-    $('ocr-status').textContent = 'Foto tidak bisa diproses: ' + err.message;
+    $('ocr-status').textContent = `Foto ${no} tidak bisa diproses: ${err.message}`;
     return;
   }
 
@@ -189,12 +218,12 @@ $('foto').addEventListener('change', async (e) => {
     $('ocr-status').textContent = 'Mesin OCR belum termuat (perlu internet sekali untuk unduh). Ketik teks nota di bawah, atau isi langsung di tabel.';
     return;
   }
-  $('ocr-status').textContent = 'Membaca foto… (pertama kali bisa lama)';
+  $('ocr-status').textContent = `Membaca foto ${no}… (pertama kali bisa lama)`;
   try {
     // OCR pada foto yang disimpan, supaya posisi baris cocok untuk dataset
-    const { data } = await window.Tesseract.recognize(blob, OCR_LANG, {
+    const { data } = await window.Tesseract.recognize(hal.foto.blob, OCR_LANG, {
       logger: (m) => {
-        if (m.status === 'recognizing text') $('ocr-status').textContent = `Membaca foto… ${Math.round(m.progress * 100)}%`;
+        if (m.status === 'recognizing text') $('ocr-status').textContent = `Membaca foto ${no}… ${Math.round(m.progress * 100)}%`;
       },
     });
     const lines = (data.lines ?? [])
@@ -204,35 +233,48 @@ $('foto').addEventListener('change', async (e) => {
         bbox: [l.bbox.x0, l.bbox.y0, l.bbox.x1, l.bbox.y1].map(Math.round),
       }))
       .filter((l) => l.text);
-    ocrData = { engine: OCR_ENGINE, lang: OCR_LANG, width: foto.width, height: foto.height, text: data.text, lines };
-    gtLines = lines.map((l) => ({ text: l.text, abaikan: false }));
+    hal.ocr = { width: hal.foto.width, height: hal.foto.height, text: data.text, lines };
+    hal.gt = lines.map((l) => ({ text: l.text, abaikan: false }));
+    // baris di awal foto lanjutan yang sama dengan akhir foto sebelumnya: tandai abaikan
+    let dup = 0;
+    const sebelumnya = [...halaman].slice(0, -1).reverse().find((h) => h.ocr);
+    if (sebelumnya) {
+      dup = barisTumpangTindih(sebelumnya.gt.filter((g) => !g.abaikan).map((g) => g.text), hal.gt.map((g) => g.text));
+      for (let i = 0; i < dup; i++) Object.assign(hal.gt[i], { abaikan: true, dup: true });
+    }
     $('ocr-status').textContent = lines.length
-      ? `Terbaca ${lines.length} baris. Cocokkan setiap baris dengan potongan gambarnya.`
-      : 'Tidak ada teks terbaca. Ketik teks nota di bawah, atau isi langsung di tabel.';
+      ? `Foto ${no}: terbaca ${lines.length} baris${dup ? `, ${dup} baris sama dengan foto sebelumnya dilewati` : ''}. Cocokkan setiap baris dengan potongan gambarnya.`
+      : `Foto ${no}: tidak ada teks terbaca.`;
     renderBaris();
+    if (lanjutan) document.querySelector(`#baris-list [data-halaman="${halaman.length - 1}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   } catch (err) {
-    $('ocr-status').textContent = 'OCR gagal: ' + err.message + '. Ketik teks nota di bawah, atau isi langsung di tabel.';
+    $('ocr-status').textContent = `OCR foto ${no} gagal: ${err.message}. Ketik teks nota di bawah, atau isi langsung di tabel.`;
   }
-});
+}
 
 function renderBaris() {
-  const ocrMode = !!(ocrData && ocrData.lines.length);
+  const ocrMode = adaOcr();
   $('baris-wrap').hidden = !ocrMode;
   $('manual-wrap').hidden = ocrMode;
   const list = $('baris-list');
   if (!ocrMode) { list.innerHTML = ''; return; }
-  list.innerHTML = ocrData.lines.map((l, i) => `
-    <li data-i="${i}" class="${gtLines[i].abaikan ? 'ignored' : ''}">
-      <canvas data-crop="${i}" aria-label="Potongan gambar baris ${i + 1}"></canvas>
+  const banyak = halaman.length > 1;
+  list.innerHTML = halaman.map((h, hi) => !h.ocr ? '' : `
+    ${banyak ? `<li class="halaman-judul" data-halaman="${hi}">Foto ${hi + 1}</li>` : ''}
+    ${h.ocr.lines.map((l, i) => `
+    <li class="${h.gt[i].abaikan ? 'ignored' : ''}">
+      <canvas data-crop="${hi}:${i}" aria-label="Potongan gambar foto ${hi + 1} baris ${i + 1}"></canvas>
       <div class="baris-row">
-        <input type="text" data-gt="${i}" value="${esc(gtLines[i].text)}" aria-label="Teks baris ${i + 1}" />
-        <label class="abaikan"><input type="checkbox" data-abaikan="${i}" ${gtLines[i].abaikan ? 'checked' : ''} /> abaikan</label>
+        <input type="text" data-gt="${hi}:${i}" value="${esc(h.gt[i].text)}" aria-label="Teks foto ${hi + 1} baris ${i + 1}" />
+        <label class="abaikan"><input type="checkbox" data-abaikan="${hi}:${i}" ${h.gt[i].abaikan ? 'checked' : ''} /> abaikan</label>
       </div>
-      <span class="ocr-asli">OCR: ${esc(l.text)} · yakin ${l.conf}%</span>
-    </li>`).join('');
-  // gambar potongan baris dari foto
+      <span class="ocr-asli">${h.gt[i].dup ? '<b>Sama dengan foto sebelumnya</b> · ' : ''}OCR: ${esc(l.text)} · yakin ${l.conf}%</span>
+    </li>`).join('')}`).join('');
+  // gambar potongan baris dari fotonya masing-masing
   list.querySelectorAll('canvas[data-crop]').forEach((cv) => {
-    const [x0, y0, x1, y1] = ocrData.lines[Number(cv.dataset.crop)].bbox;
+    const [hi, i] = cv.dataset.crop.split(':').map(Number);
+    const { foto } = halaman[hi];
+    const [x0, y0, x1, y1] = halaman[hi].ocr.lines[i].bbox;
     const pad = 4;
     const sx = Math.max(0, x0 - pad);
     const sy = Math.max(0, y0 - pad);
@@ -245,21 +287,30 @@ function renderBaris() {
   });
 }
 
+const gtDari = (key) => { const [hi, i] = key.split(':').map(Number); return halaman[hi].gt[i]; };
 $('baris-list').addEventListener('input', (e) => {
-  const i = e.target.dataset.gt;
-  if (i != null) gtLines[Number(i)].text = e.target.value;
+  if (e.target.dataset.gt) gtDari(e.target.dataset.gt).text = e.target.value;
 });
 $('baris-list').addEventListener('change', (e) => {
-  const i = e.target.dataset.abaikan;
-  if (i == null) return;
-  gtLines[Number(i)].abaikan = e.target.checked;
+  if (!e.target.dataset.abaikan) return;
+  gtDari(e.target.dataset.abaikan).abaikan = e.target.checked;
   e.target.closest('li').classList.toggle('ignored', e.target.checked);
 });
 
-// Teks nota yang dipakai untuk membangun tabel
+// Teks nota yang dipakai untuk membangun tabel: semua foto berurutan
 function notaLines() {
-  if (ocrData && ocrData.lines.length) return gtLines.filter((g) => !g.abaikan).map((g) => g.text);
+  if (adaOcr()) return halaman.flatMap((h) => (h.ocr ? h.gt.filter((g) => !g.abaikan).map((g) => g.text) : []));
   return $('raw').value.split(/\r?\n/);
+}
+
+// Data untuk dikirim: id foto, OCR per halaman (dengan nomor fotonya) dan koreksinya
+function dataFotoUntukSimpan() {
+  const pakaiOcr = halaman.map((h, i) => ({ h, i })).filter(({ h }) => h.ocr && h.ocr.lines.length);
+  return {
+    fotoIds: halaman.map((h) => h.foto.id),
+    ocr: pakaiOcr.length ? { engine: OCR_ENGINE, lang: OCR_LANG, halaman: pakaiOcr.map(({ h, i }) => ({ foto: i, ...h.ocr })) } : null,
+    ocrGt: pakaiOcr.length ? pakaiOcr.map(({ h }) => h.gt.map(({ text, abaikan }) => ({ text, abaikan }))) : null,
+  };
 }
 
 $('btn-ke-nota').addEventListener('click', () => {
@@ -294,9 +345,14 @@ function openEditorEdit(rec) {
     toko: rec.tokoSimpan,
     totalNota: rec.totalNota == null ? '' : String(rec.totalNota),
     alasan: '',
-    fotoUrl: rec.fotoUrl ?? null,
+    fotoUrls: fotoDari(rec),
   };
   showTab('nota');
+}
+
+// daftar foto sebuah pembelian (data lama hanya punya fotoUrl tunggal)
+function fotoDari(rec) {
+  return rec.fotoUrls?.length ? rec.fotoUrls : rec.fotoUrl ? [rec.fotoUrl] : [];
 }
 
 function renderEditor() {
@@ -314,10 +370,17 @@ function renderEditor() {
   $('alasan').value = editor.alasan;
   $('btn-simpan').textContent = isEdit ? 'Simpan perubahan' : 'Simpan pembelian';
 
-  const fotoSrc = isEdit ? editor.fotoUrl : foto?.url;
-  $('nota-foto').hidden = !fotoSrc;
-  $('nota-foto-kosong').hidden = !!fotoSrc;
-  if (fotoSrc) urlFoto(fotoSrc).then((u) => { $('nota-foto').src = u; }).catch(() => { $('nota-foto').hidden = true; $('nota-foto-kosong').hidden = false; $('nota-foto-kosong').textContent = 'Foto tidak bisa dimuat (offline atau token salah).'; });
+  // semua foto nota, berurutan (foto baru: dari HP; edit: dari server)
+  const daftarFoto = isEdit ? (editor.fotoUrls ?? []) : halaman.map((h) => h.foto.url);
+  const wadah = $('nota-foto');
+  wadah.hidden = !daftarFoto.length;
+  $('nota-foto-kosong').hidden = daftarFoto.length > 0;
+  $('nota-foto-kosong').textContent = 'Tidak ada foto. Cocokkan dengan nota fisik.';
+  wadah.innerHTML = daftarFoto.map((_, i) => `<figure><img data-i="${i}" alt="Foto nota ${i + 1}" />${daftarFoto.length > 1 ? `<figcaption>Foto ${i + 1}</figcaption>` : ''}</figure>`).join('');
+  daftarFoto.forEach((u, i) => urlFoto(u)
+    .then((src) => { wadah.querySelector(`img[data-i="${i}"]`).src = src; })
+    .catch(() => { $('nota-foto-kosong').hidden = false; $('nota-foto-kosong').textContent = 'Sebagian foto tidak bisa dimuat (offline atau token salah).'; }));
+  document.querySelector('#nota-foto-wrap summary').textContent = daftarFoto.length > 1 ? `Lihat foto nota (${daftarFoto.length})` : 'Lihat foto nota';
 
   $('supplier').value = editor.supplier;
   $('tanggal').value = editor.tanggal;
@@ -492,25 +555,22 @@ $('btn-simpan').addEventListener('click', async () => {
       const rec = applyPurchase(db, input);
       rec.items.forEach((it, i) => { it.teks = items[i].teks; });
       Object.assign(rec, { clientId, lokal: true, totalNota });
-      const ocrMode = !!(ocrData && ocrData.lines.length);
       db.outbox.push(buildPayload({
         ...input, clientId, totalNota,
         rawText: notaLines().join('\n'),
-        fotoId: foto?.id ?? null,
-        ocr: ocrMode ? ocrData : null,
-        ocrGt: ocrMode ? gtLines : null,
+        ...dataFotoUntukSimpan(),
       }));
       learnAlias(items);
       saveDb();
-      // reset untuk nota berikutnya (foto tetap di IndexedDB sampai terkirim)
-      if (foto?.url) URL.revokeObjectURL(foto.url);
-      foto?.bitmap?.close?.();
-      foto = null; ocrData = null; gtLines = null;
+      // reset untuk nota berikutnya (foto tetap di IndexedDB sampai terkirim, jadi tidak dihapus di sini)
+      for (const h of halaman) { URL.revokeObjectURL(h.foto.url); h.foto.bitmap?.close?.(); }
+      halaman = [];
       $('raw').value = '';
       $('foto').value = '';
       showFotoCard(false);
       $('ocr-status').textContent = '';
       renderBaris();
+      renderStrip();
       editor = null;
       setStatus('busy', `Tersimpan di perangkat: ${rec.items.length} item ke Toko ${rec.tokoSimpan}.`);
     } else {
@@ -529,8 +589,10 @@ $('btn-simpan').addEventListener('click', async () => {
       rec.totalNota = totalNota;
       if (queued) {
         // belum sampai server: cukup ubah isi antrean (OCR dan foto tetap)
-        const updated = buildPayload({ ...input, clientId: queued.clientId, rawText: queued.rawText, fotoId: queued.fotoId, totalNota, ocr: queued.ocr, ocrGt: queued.ocrGt });
-        Object.assign(queued, updated, { fotoUrl: queued.fotoUrl });
+        const fotoIds = queued.fotoIds ?? (queued.fotoId ? [queued.fotoId] : []);
+        const fotoUrls = queued.fotoUrls ?? (queued.fotoUrl ? [queued.fotoUrl] : []);
+        const updated = buildPayload({ ...input, clientId: queued.clientId, rawText: queued.rawText, fotoIds, totalNota, ocr: queued.ocr, ocrGt: queued.ocrGt });
+        Object.assign(queued, updated, { fotoUrls });
       } else {
         db.outbox.push(buildEditPayload({ ...input, clientId: newId(), pembelianId: rec.id, alasan, totalNota }));
       }
@@ -642,7 +704,7 @@ function renderData() {
         ? 'Foto nota menunggu penyimpanan foto diatur di Vercel'
         : t === 'opname'
         ? `${esc(o.nama)} · Toko ${o.tokoKode} → ${num(o.qtyBaru)}`
-        : `${esc(o.tanggal)} · ${esc(o.supplier || '-')} → Toko ${o.tokoSimpan} · ${o.items.length} item${o.fotoId ? ' · ada foto' : ''}${o.ocr ? ' · data OCR' : ''}`;
+        : `${esc(o.tanggal)} · ${esc(o.supplier || '-')} → Toko ${o.tokoSimpan} · ${o.items.length} item${(o.fotoIds?.length || o.fotoId) ? ` · ${o.fotoIds?.length || 1} foto` : ''}${o.ocr ? ' · data OCR' : ''}`;
       return `<li><span class="chip">${label[t]}</span> ${info}${o.error ? ` <span class="err-text">${esc(o.error)}</span>` : ''}</li>`;
     }).join('')
     : '<li class="muted">Tidak ada. Semua sudah terkirim.</li>';
@@ -657,7 +719,8 @@ function renderData() {
       <div class="actions">
         <button class="btn small" data-edit="${r.id}">Edit</button>
         ${r.revisi && !r.lokal ? `<button class="btn small" data-revisi="${r.id}">Lihat revisi (${r.revisi})</button>` : ''}
-        ${r.fotoUrl ? `<button class="btn small" data-foto="${esc(r.fotoUrl)}">Lihat foto nota</button>` : ''}
+        ${fotoDari(r).length === 1 ? `<button class="btn small" data-foto="${esc(fotoDari(r)[0])}">Lihat foto nota</button>`
+          : fotoDari(r).map((u, i) => `<button class="btn small" data-foto="${esc(u)}">Foto ${i + 1}</button>`).join('')}
       </div>
     </li>`).join('') || '<li class="muted">Belum ada pembelian</li>';
 
@@ -871,6 +934,7 @@ $('pilih-teks').addEventListener('click', (e) => {
 });
 
 renderBaris();
+renderStrip();
 showFotoCard(false);
 showTab('beranda');
 runSync();

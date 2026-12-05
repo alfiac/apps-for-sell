@@ -111,6 +111,7 @@ const LONG = /^(detail|alasan|teks_nota|nama|produk|supplier|di_nota)$/;
 function cell(key, v) {
   if (v === null || v === undefined || v === '') return '<td class="muted">—</td>';
   if (key === 'foto_url') return `<td><button class="btn small" data-foto="${esc(v)}">foto</button></td>`;
+  if (key === 'foto_urls' && Array.isArray(v)) return `<td>${v.map((u, i) => `<button class="btn small" data-foto="${esc(u)}">foto ${i + 1}</button>`).join(' ')}</td>`;
   if (typeof v === 'boolean') return `<td>${v ? 'ya' : 'tidak'}</td>`;
   if (NUMERIC.test(key) && !Number.isNaN(Number(v))) return `<td class="n">${Number(v).toLocaleString('id-ID')}</td>`;
   return `<td class="${LONG.test(key) ? 'long' : ''}">${esc(v)}</td>`;

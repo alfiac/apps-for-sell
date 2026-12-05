@@ -72,7 +72,7 @@ function levenshtein(a, b) {
 const q = await getQuery();
 const sharp = await loadSharp();
 const rows = await q(`
-  SELECT id, to_char(tanggal, 'YYYY-MM-DD') AS tanggal, supplier, foto_url, ocr, ocr_gt
+  SELECT id, to_char(tanggal, 'YYYY-MM-DD') AS tanggal, supplier, foto_url, foto_urls, ocr, ocr_gt
   FROM pembelian
   WHERE ocr IS NOT NULL AND ocr_gt IS NOT NULL AND foto_url IS NOT NULL
   ORDER BY id
@@ -88,45 +88,56 @@ let edits = 0;
 let lineCount = 0;
 
 for (const r of rows) {
-  let img;
-  try {
-    img = await fetchImage(r.foto_url);
-  } catch (err) {
-    console.warn(`Lewati nota ${r.id}: ${err.message}`);
-    continue;
-  }
-  const imagePath = `images/${r.id}.jpg`;
-  await writeFile(join(outDir, imagePath), img);
+  // satu foto (format lama) atau beberapa foto per nota (ocr.halaman, foto_urls)
+  const fotoList = Array.isArray(r.foto_urls) && r.foto_urls.length ? r.foto_urls : [r.foto_url];
+  const pages = Array.isArray(r.ocr.halaman)
+    ? r.ocr.halaman.map((h, i) => ({ ocr: h, gt: r.ocr_gt[i] ?? [], foto: h.foto ?? i }))
+    : [{ ocr: r.ocr, gt: r.ocr_gt, foto: 0 }];
 
-  const lines = r.ocr.lines.map((l, i) => ({
-    bbox: l.bbox,
-    ocr: l.text,
-    conf: l.conf ?? null,
-    gt: r.ocr_gt[i]?.text ?? '',
-    abaikan: !!r.ocr_gt[i]?.abaikan,
-  }));
-  manifest.push({
-    pembelian_id: Number(r.id), tanggal: r.tanggal, supplier: r.supplier, image: imagePath,
-    width: r.ocr.width, height: r.ocr.height, engine: r.ocr.engine, lang: r.ocr.lang, lines,
-  });
+  for (const [pi, page] of pages.entries()) {
+    const url = fotoList[page.foto];
+    if (!url) continue;
+    let img;
+    try {
+      img = await fetchImage(url);
+    } catch (err) {
+      console.warn(`Lewati nota ${r.id} foto ${page.foto + 1}: ${err.message}`);
+      continue;
+    }
+    const nama = pages.length > 1 ? `${r.id}_${pi + 1}` : String(r.id);
+    const imagePath = `images/${nama}.jpg`;
+    await writeFile(join(outDir, imagePath), img);
 
-  for (const [i, l] of lines.entries()) {
-    if (l.abaikan || !l.gt.trim()) continue;
-    lineCount++;
-    chars += l.gt.length;
-    edits += levenshtein(l.ocr, l.gt);
-    if (!sharp) continue;
-    const [x0, y0, x1, y1] = l.bbox;
-    const pad = 4;
-    const left = Math.max(0, x0 - pad);
-    const top = Math.max(0, y0 - pad);
-    const width = Math.min(r.ocr.width - left, x1 - x0 + pad * 2);
-    const height = Math.min(r.ocr.height - top, y1 - y0 + pad * 2);
-    if (width < 2 || height < 2) continue;
-    const base = join(outDir, 'tesstrain', `nota${r.id}_${String(i).padStart(3, '0')}`);
-    await sharp(img).extract({ left, top, width, height }).greyscale().png().toFile(base + '.png');
-    await writeFile(base + '.gt.txt', l.gt + '\n');
-    crops++;
+    const lines = page.ocr.lines.map((l, i) => ({
+      bbox: l.bbox,
+      ocr: l.text,
+      conf: l.conf ?? null,
+      gt: page.gt[i]?.text ?? '',
+      abaikan: !!page.gt[i]?.abaikan,
+    }));
+    manifest.push({
+      pembelian_id: Number(r.id), halaman: pi + 1, tanggal: r.tanggal, supplier: r.supplier, image: imagePath,
+      width: page.ocr.width, height: page.ocr.height, engine: r.ocr.engine, lang: r.ocr.lang, lines,
+    });
+
+    for (const [i, l] of lines.entries()) {
+      if (l.abaikan || !l.gt.trim()) continue;
+      lineCount++;
+      chars += l.gt.length;
+      edits += levenshtein(l.ocr, l.gt);
+      if (!sharp) continue;
+      const [x0, y0, x1, y1] = l.bbox;
+      const pad = 4;
+      const left = Math.max(0, x0 - pad);
+      const top = Math.max(0, y0 - pad);
+      const width = Math.min(page.ocr.width - left, x1 - x0 + pad * 2);
+      const height = Math.min(page.ocr.height - top, y1 - y0 + pad * 2);
+      if (width < 2 || height < 2) continue;
+      const base = join(outDir, 'tesstrain', `nota${nama}_${String(i).padStart(3, '0')}`);
+      await sharp(img).extract({ left, top, width, height }).greyscale().png().toFile(base + '.png');
+      await writeFile(base + '.gt.txt', l.gt + '\n');
+      crops++;
+    }
   }
 }
 

@@ -348,3 +348,19 @@ html[data-teks="sangat"] .tiles { grid-template-columns: 1fr; }
 .dz-desktop { display: none; font-size: 13px; margin-top: 6px; }
 @media (hover: hover) and (pointer: fine) { .dz-desktop { display: block; } }
 .foto-card figcaption { flex-wrap: wrap; }
+
+/* ---------- beberapa foto per nota ---------- */
+.foto-strip { display: flex; gap: 8px; overflow-x: auto; padding: 10px 12px 0; }
+.foto-strip figure { margin: 0; flex: none; text-align: center; }
+.foto-strip img { width: 64px; height: 84px; object-fit: cover; object-position: top; border-radius: 8px; border: 1px solid var(--border); background: #fff; }
+.foto-strip figcaption { font-size: 11px; color: var(--muted); }
+.foto-card figcaption { flex-direction: column; align-items: stretch; }
+.foto-aksi { display: grid; gap: 10px; }
+.tambah-wrap { display: grid; gap: 6px; padding: 10px; border-radius: 12px; background: var(--brand-soft); }
+.tambah-wrap strong { font-size: 14px; }
+#btn-ulang-foto { justify-self: start; }
+.baris-list li.halaman-judul { background: none; border: 0; padding: 6px 2px 0; font-weight: 700; color: var(--brand); }
+.nota-foto-list { display: grid; gap: 10px; margin-top: 10px; }
+.nota-foto-list figure { margin: 0; }
+.nota-foto-list img { display: block; width: 100%; border-radius: 10px; background: #fff; }
+.nota-foto-list figcaption { font-size: 12px; color: var(--muted); margin-top: 2px; }
