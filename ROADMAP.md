@@ -28,7 +28,7 @@ Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 - [x] Gabung produk duplikat, arsip produk
 - [x] Pindah stok Toko A ↔ Toko B
 - [x] Detail produk: riwayat beli, harga terakhir, harga rata-rata
-- [ ] Batas stok minimum per produk + daftar "perlu kulak"
+- [x] Batas stok minimum per produk per toko + daftar "Perlu kulak" (juga di Beranda)
 - [ ] Barang keluar / penjualan (stok berkurang karena terjual)
 - [ ] Barang rusak / hilang (pengurangan dengan alasan, terpisah dari opname)
 - [ ] Satuan dan isi per kemasan (1 dus = 40 bks) dengan konversi otomatis
@@ -40,7 +40,7 @@ Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 - [x] Laporan pengeluaran: per periode, toko, supplier, barang terbesar, perubahan harga beli
 - [x] Master data berpassword: semua tabel, cari, halaman, CSV
 - [x] Unduh CSV laporan pengeluaran
-- [ ] Nilai stok (aset) per toko: qty × harga beli terakhir / rata-rata
+- [x] Nilai stok (aset) per toko: qty × harga beli terakhir atau rata-rata
 - [ ] Peringatan kenaikan harga beli di atas batas tertentu
 - [ ] Ringkasan bulanan otomatis (PDF/WhatsApp)
 - [ ] Aset non-stok (rak, kulkas, timbangan): daftar, nilai, penyusutan sederhana

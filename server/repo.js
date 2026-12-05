@@ -248,7 +248,13 @@ export async function getState(q, { limit = 200 } = {}) {
   const produk = await q(`
     SELECT p.id, p.nama, p.aktif,
            COALESCE(MAX(s.qty) FILTER (WHERE s.toko_kode = 'A'), 0) AS stok_a,
-           COALESCE(MAX(s.qty) FILTER (WHERE s.toko_kode = 'B'), 0) AS stok_b
+           COALESCE(MAX(s.qty) FILTER (WHERE s.toko_kode = 'B'), 0) AS stok_b,
+           MAX(s.min_qty) FILTER (WHERE s.toko_kode = 'A') AS min_a,
+           MAX(s.min_qty) FILTER (WHERE s.toko_kode = 'B') AS min_b,
+           -- harga beli untuk nilai stok: terakhir (menurut tanggal nota) dan rata-rata tertimbang semua pembelian
+           (SELECT i.harga FROM pembelian_item i JOIN pembelian b ON b.id = i.pembelian_id
+             WHERE i.produk_id = p.id ORDER BY b.tanggal DESC, i.id DESC LIMIT 1) AS harga_terakhir,
+           (SELECT SUM(i.qty * i.harga) / NULLIF(SUM(i.qty), 0) FROM pembelian_item i WHERE i.produk_id = p.id) AS harga_rata
     FROM produk p
     LEFT JOIN stok s ON s.produk_id = p.id
     GROUP BY p.id, p.nama, p.aktif
@@ -341,4 +347,20 @@ export async function savePindah(q, v) {
   if (Number(r.ada_produk) === 0) return { notFound: true };
   if (r.pindah_id == null) return { duplikat: true };
   return { id: Number(r.pindah_id), duplikat: false };
+}
+
+// ---------- Batas stok minimum ----------
+// min_a / min_b: angka >= 0, atau null untuk menghapus batas. Baris stok dibuat bila belum ada.
+export async function setBatas(q, v) {
+  const rows = await q(`
+    WITH prod AS (SELECT id FROM produk WHERE key = $1),
+    up AS (
+      INSERT INTO stok (produk_id, toko_kode, qty, min_qty)
+      SELECT prod.id, x.toko, 0, x.m FROM prod CROSS JOIN (VALUES ('A', $2::numeric), ('B', $3::numeric)) AS x(toko, m)
+      ON CONFLICT (produk_id, toko_kode) DO UPDATE SET min_qty = EXCLUDED.min_qty
+      RETURNING produk_id
+    )
+    SELECT (SELECT count(*) FROM prod) AS ada, (SELECT count(*) FROM up) AS diubah`, [v.key, v.minA, v.minB]);
+  if (Number(rows[0].ada) === 0) return { notFound: true };
+  return { ok: true };
 }

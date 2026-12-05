@@ -86,7 +86,7 @@ export function normKey(nama) {
 //   pembelian: [ { id, tanggal, supplier, tokoSimpan, total, items: [{produkId, nama, qty, harga}] } ]
 // }
 export function emptyDb() {
-  return { nextId: 1, produk: {}, stok: {}, pembelian: [] };
+  return { nextId: 1, produk: {}, stok: {}, pembelian: [], batas: {}, harga: {} };
 }
 
 // Pastikan setiap produk punya nilai stok saat ini untuk toko A DAN toko B (minimal 0).
@@ -384,6 +384,9 @@ export function fromServerState(state) {
     const id = Number(p.id);
     db.produk[id] = { id, nama: p.nama, key: normKey(p.nama), aktif: p.aktif !== false };
     db.stok[id] = { A: Number(p.stok_a ?? 0), B: Number(p.stok_b ?? 0) };
+    const angka = (v) => (v == null ? null : Number(v));
+    db.batas[id] = { A: angka(p.min_a), B: angka(p.min_b) };
+    db.harga[id] = { terakhir: angka(p.harga_terakhir), rata: angka(p.harga_rata) };
     maxId = Math.max(maxId, id);
   }
   for (const r of state.pembelian ?? []) {
@@ -736,4 +739,62 @@ export function peringatanNota({ tanggal, toko, items }, opname, hariIni, batasH
     out.push(`Stok ${k.nama} di Toko ${toko} sudah dihitung ulang (opname) tanggal ${k.tgl}. Barang dari nota ini mungkin sudah termasuk, sehingga stok bisa dobel.`);
   }
   return out;
+}
+
+// ---------- Batas stok minimum ----------
+export function buildBatasPayload({ clientId, nama, minA, minB }) {
+  return { type: 'batas', clientId, nama: String(nama).trim(), minA, minB };
+}
+
+export function validateBatasPayload(body) {
+  if (!body || typeof body !== 'object') return fail('Body harus JSON.');
+  const { clientId, nama } = body;
+  if (typeof clientId !== 'string' || clientId.length < 8 || clientId.length > 100) return fail('clientId tidak valid.');
+  const n = String(nama ?? '').trim();
+  if (!n || n.length > 200) return fail('Nama produk tidak valid.');
+  const cek = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
+  const minA = cek(body.minA);
+  const minB = cek(body.minB);
+  for (const m of [minA, minB]) if (m !== null && (!Number.isFinite(m) || m < 0)) return fail('Batas minimum harus 0 atau lebih (kosongkan untuk tanpa batas).');
+  return { ok: true, value: { clientId, nama: n, key: normKey(n), minA, minB } };
+}
+
+// Barang yang stoknya sudah mencapai atau di bawah batas minimum. Urut: paling kurang dulu.
+export function perluKulak(db) {
+  const out = [];
+  for (const p of Object.values(db.produk ?? {})) {
+    if (p.aktif === false) continue;
+    const b = db.batas?.[p.id];
+    if (!b) continue;
+    const s = db.stok?.[p.id] ?? { A: 0, B: 0 };
+    for (const toko of TOKO_KODE) {
+      const min = b[toko];
+      if (min == null) continue;
+      if (s[toko] <= min) out.push({ produkId: p.id, nama: p.nama, toko, stok: s[toko], min, kurang: min - s[toko] });
+    }
+  }
+  return out.sort((a, b) => b.kurang - a.kurang || a.nama.localeCompare(b.nama));
+}
+
+// ---------- Nilai stok (aset) ----------
+// cara: 'terakhir' (harga beli terakhir) atau 'rata' (rata-rata tertimbang). Stok minus tidak dihitung sebagai aset.
+// hargaLokal(produk) dipakai bila server belum punya harga (mis. produk baru yang belum tersinkron).
+export function nilaiStok(db, cara = 'terakhir', hargaLokal = () => null) {
+  const hasil = { A: 0, B: 0, total: 0, tanpaHarga: 0, produk: [] };
+  for (const p of Object.values(db.produk ?? {})) {
+    const s = db.stok?.[p.id] ?? { A: 0, B: 0 };
+    const qa = Math.max(0, s.A);
+    const qb = Math.max(0, s.B);
+    if (!qa && !qb) continue;
+    const h = db.harga?.[p.id]?.[cara] ?? hargaLokal(p);
+    if (h == null) { hasil.tanpaHarga++; continue; }
+    const na = qa * h;
+    const nb = qb * h;
+    hasil.A += na;
+    hasil.B += nb;
+    hasil.produk.push({ produkId: p.id, nama: p.nama, harga: h, nilaiA: na, nilaiB: nb, nilai: na + nb });
+  }
+  hasil.total = hasil.A + hasil.B;
+  hasil.produk.sort((a, b) => b.nilai - a.nilai);
+  return hasil;
 }

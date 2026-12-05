@@ -39,7 +39,7 @@ export const TABLES = {
   produk: {
     label: 'Produk',
     from: `SELECT p.id, p.nama, p.aktif,
-             COALESCE(sa.qty, 0) AS stok_a, COALESCE(sb.qty, 0) AS stok_b,
+             COALESCE(sa.qty, 0) AS stok_a, COALESCE(sb.qty, 0) AS stok_b, sa.min_qty AS min_a, sb.min_qty AS min_b,
              (SELECT i.harga FROM pembelian_item i JOIN pembelian b ON b.id = i.pembelian_id
               WHERE i.produk_id = p.id ORDER BY b.tanggal DESC, i.id DESC LIMIT 1) AS harga_terakhir,
              (SELECT count(*) FROM pembelian_item i WHERE i.produk_id = p.id) AS jumlah_beli,

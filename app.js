@@ -5,6 +5,7 @@ import {
   validateRow, rowsFromLines, summarizeRows, parseAngka,
   detectTotal, bestMatch, diffItems, barisTumpangTindih,
   applyPindah, buildPindahPayload, detailProduk, peringatanNota,
+  buildBatasPayload, perluKulak, nilaiStok,
 } from './core.js';
 import { fotoPut, fotoGet, fotoDel, prepareImage } from './idb.js';
 import { syncNow } from './sync.js';
@@ -29,6 +30,8 @@ function loadDb() {
     db.outbox ??= [];
     db.opname ??= [];
     db.alias ??= {};
+    db.batas ??= {};
+    db.harga ??= {};
     return db;
   } catch {
     return { ...emptyDb(), outbox: [], opname: [], alias: {} };
@@ -698,7 +701,36 @@ let opnameProdukId = null;
 function produkAktif() {
   return Object.values(db.produk).filter((p) => p.aktif !== false);
 }
+// harga dari riwayat di HP, dipakai bila server belum punya harga (produk baru yang belum tersinkron)
+const hargaLokal = (p) => detailProduk(db.pembelian, p).hargaTerakhir;
+let caraNilai = 'terakhir';
+try { caraNilai = localStorage.getItem('kulak-cara-nilai') || 'terakhir'; } catch { /* abaikan */ }
+
+function renderNilaiDanKulak() {
+  const n = nilaiStok(db, caraNilai, hargaLokal);
+  document.querySelectorAll('#cara-nilai .seg').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.cara === caraNilai)));
+  $('nilai-ringkas').innerHTML = `
+    <div class="nilai-total"><small>Total nilai stok</small><strong>${rp(n.total)}</strong></div>
+    <div><small>Toko A</small><strong>${rp(n.A)}</strong></div>
+    <div><small>Toko B</small><strong>${rp(n.B)}</strong></div>`;
+  $('nilai-catatan').textContent = (n.tanpaHarga ? `${n.tanpaHarga} produk belum punya harga beli sehingga tidak dihitung. ` : '')
+    + 'Stok minus tidak dihitung. Penjualan belum dicatat, jadi angka ini adalah nilai barang masuk sampai opname terakhir.';
+  $('nilai-top').innerHTML = n.produk.slice(0, 5).map((p) => `<li><span>${esc(p.nama)}</span><strong>${rp(p.nilai)}</strong></li>`).join('')
+    || '<li class="muted">Belum ada stok bernilai.</li>';
+
+  const k = perluKulak(db);
+  $('kulak-jumlah').textContent = k.length ? `${k.length} barang` : '';
+  $('kulak-list').innerHTML = k.length
+    ? k.map((x) => `<li><button class="link-produk" data-detail="${x.produkId}">${esc(x.nama)}</button>
+        <span class="chip">Toko ${x.toko}</span>
+        <span class="muted small">stok ${num(x.stok)} · batas ${num(x.min)}</span></li>`).join('')
+    : `<li class="muted">${Object.values(db.batas).some((b) => b.A != null || b.B != null)
+        ? 'Semua stok masih di atas batas minimum.'
+        : 'Belum ada batas minimum. Ketuk nama barang di daftar stok, lalu isi "Batas minimum".'}</li>`;
+}
+
 function renderData() {
+  renderNilaiDanKulak();
   const cari = normKey($('cari-stok').value);
   const arsip = $('tampil-arsip').checked;
   const produk = Object.values(db.produk)
@@ -710,15 +742,18 @@ function renderData() {
     .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
   document.querySelector('#tabel-stok tbody').innerHTML = produk.map((p) => {
     const s = ensureStok(db, p.id);
+    const b = db.batas[p.id] ?? {};
+    const kurang = (t) => b[t] != null && s[t] <= b[t];
+    const sel = (t) => `<td class="num ${s[t] < 0 ? 'neg' : ''} ${kurang(t) ? 'kurang' : ''}" title="${b[t] != null ? `Batas minimum ${num(b[t])}` : ''}">${num(s[t])}</td>`;
     return `<tr class="${p.aktif === false ? 'arsip' : ''}">
-      <td><button class="link-produk" data-detail="${p.id}">${esc(p.nama)}</button></td>
-      <td class="num ${s.A < 0 ? 'neg' : ''}">${num(s.A)}</td>
-      <td class="num ${s.B < 0 ? 'neg' : ''}">${num(s.B)}</td>
-      <td class="aksi-stok"><button class="btn small" data-pindah="${p.id}">Pindah</button> <button class="btn small" data-opname="${p.id}">Sesuaikan</button></td>
+      <td><button class="link-produk" data-detail="${p.id}">${esc(p.nama)}</button>${kurang('A') || kurang('B') ? ' <span class="chip warn">perlu kulak</span>' : ''}</td>
+      ${sel('A')}
+      ${sel('B')}
+      <td class="aksi-stok"><div class="aksi-wrap"><button class="btn small" data-pindah="${p.id}">Pindah</button><button class="btn small" data-opname="${p.id}">Sesuaikan</button></div></td>
     </tr>`;
   }).join('') || `<tr><td colspan="4" class="muted">${cari ? 'Tidak ada produk yang cocok' : 'Belum ada produk'}</td></tr>`;
 
-  const label = { pembelian: 'Pembelian', edit: 'Edit pembelian', opname: 'Penyesuaian stok', foto: 'Foto susulan', pindah: 'Pindah stok' };
+  const label = { pembelian: 'Pembelian', edit: 'Edit pembelian', opname: 'Penyesuaian stok', foto: 'Foto susulan', pindah: 'Pindah stok', batas: 'Batas minimum' };
   $('antrean').innerHTML = db.outbox.length
     ? db.outbox.map((o) => {
       const t = o.type ?? 'pembelian';
@@ -726,6 +761,8 @@ function renderData() {
         ? 'Foto nota menunggu penyimpanan foto diatur di Vercel'
         : t === 'opname'
         ? `${esc(o.nama)} · Toko ${o.tokoKode} → ${num(o.qtyBaru)}`
+        : t === 'batas'
+        ? `${esc(o.nama)} · A ${o.minA ?? '-'} · B ${o.minB ?? '-'}`
         : t === 'pindah'
         ? `${esc(o.nama)} · ${num(o.qty)} dari Toko ${o.dari} ke Toko ${o.ke}`
         : `${esc(o.tanggal)} · ${esc(o.supplier || '-')} → Toko ${o.tokoSimpan} · ${o.items?.length ?? 0} item${(o.fotoIds?.length || o.fotoId) ? ` · ${o.fotoIds?.length || 1} foto` : ''}${o.ocr ? ' · data OCR' : ''}`;
@@ -821,6 +858,14 @@ function openDetail(produkId) {
       <div><small>Harga rata-rata</small><strong>${d.hargaRata == null ? '—' : rp(Math.round(d.hargaRata))}</strong></div>
     </div>
     ${d.jumlahBeli ? `<p class="muted small">Dibeli ${d.jumlahBeli}× · total ${num(d.qtyTotal)} · harga ${rp(d.hargaMin)} – ${rp(d.hargaMax)}</p>` : ''}
+    <h3>Batas minimum</h3>
+    <p class="muted small">Bila stok sama dengan atau di bawah angka ini, barang masuk daftar <b>Perlu kulak</b>. Kosongkan untuk tanpa batas.</p>
+    <form id="batas-form" class="batas-form" data-id="${produkId}">
+      <label>Toko A <input id="batas-a" inputmode="decimal" value="${db.batas[produkId]?.A ?? ''}" placeholder="tanpa batas" /></label>
+      <label>Toko B <input id="batas-b" inputmode="decimal" value="${db.batas[produkId]?.B ?? ''}" placeholder="tanpa batas" /></label>
+      <button type="submit" class="btn small primary">Simpan batas</button>
+    </form>
+    <p id="batas-msg" class="muted small"></p>
     <h3>Riwayat beli</h3>
     ${d.riwayat.length ? `<div class="table-scroll"><table class="grid-table"><thead><tr><th>Tanggal</th><th>Supplier</th><th>Toko</th><th>Qty</th><th>Harga</th></tr></thead><tbody>
       ${d.riwayat.map((r) => `<tr><td>${esc(r.tanggal)}</td><td class="long">${esc(r.supplier || '-')}</td><td>${esc(r.toko)}</td><td class="n">${num(r.qty)}</td><td class="n">${rp(r.harga)}</td></tr>`).join('')}
@@ -832,6 +877,29 @@ function openDetail(produkId) {
     </div>`;
   $('produk-dlg').showModal();
 }
+$('kulak-list').addEventListener('click', (e) => { if (e.target.dataset.detail) openDetail(Number(e.target.dataset.detail)); });
+$('cara-nilai').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-cara]');
+  if (!b) return;
+  caraNilai = b.dataset.cara;
+  try { localStorage.setItem('kulak-cara-nilai', caraNilai); } catch { /* abaikan */ }
+  renderNilaiDanKulak();
+});
+$('detail-isi').addEventListener('submit', (e) => {
+  if (e.target.id !== 'batas-form') return;
+  e.preventDefault();
+  const id = Number(e.target.dataset.id);
+  const baca = (el) => { const v = el.value.trim(); return v === '' ? null : parseAngka(v, { desimal: true }); };
+  const minA = baca($('batas-a'));
+  const minB = baca($('batas-b'));
+  if ([minA, minB].some((m) => m !== null && (!Number.isFinite(m) || m < 0))) { $('batas-msg').textContent = 'Isi angka 0 atau lebih, atau kosongkan.'; return; }
+  db.batas[id] = { A: minA, B: minB };
+  db.outbox.push(buildBatasPayload({ clientId: newId(), nama: db.produk[id].nama, minA, minB }));
+  saveDb();
+  runSync();
+  $('batas-msg').textContent = 'Batas tersimpan.';
+  renderData();
+});
 $('detail-isi').addEventListener('click', (e) => {
   const b = e.target.closest('[data-aksi-detail]');
   if (!b) return;
@@ -1038,8 +1106,13 @@ function renderBeranda() {
   const r = ringkasBulanIni(db);
   $('ringkas-beranda').innerHTML = `
     <div><small>Belanja bulan ini</small><strong>${rp(r.total)}</strong><small>${num(r.nota)} nota</small></div>
+    <div><small>Nilai stok</small><strong>${rp(nilaiStok(db, caraNilai, hargaLokal).total)}</strong><small>Toko A + B</small></div>
     ${r.antrean ? `<div class="antrean-info">${num(r.antrean)} catatan menunggu dikirim</div>` : ''}`;
+  const k = perluKulak(db);
+  $('beranda-kulak').hidden = !k.length;
+  $('beranda-kulak').innerHTML = k.length ? `<strong>${k.length} barang perlu kulak</strong><span>${k.slice(0, 3).map((x) => esc(x.nama)).join(', ')}${k.length > 3 ? ', …' : ''}</span>` : '';
 }
+$('beranda-kulak').addEventListener('click', () => { showTab('data'); setTimeout(() => $('kartu-kulak').scrollIntoView({ block: 'start', behavior: 'smooth' }), 50); });
 document.querySelector('#tab-beranda .tiles').addEventListener('click', (e) => {
   const t = e.target.closest('.tile');
   if (!t) return;

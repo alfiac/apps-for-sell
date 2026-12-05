@@ -43,6 +43,7 @@
     <section id="tab-beranda" class="tab active">
       <h1 class="page-title" id="sapaan">Selamat datang</h1>
       <div class="ringkas-beranda card" id="ringkas-beranda"></div>
+      <button class="beranda-kulak" id="beranda-kulak" hidden></button>
       <div class="tiles">
         <div class="tile-wrap">
           <button class="tile" data-go="input">
@@ -283,6 +284,22 @@
     <!-- 3. STOK & RIWAYAT -->
     <section id="tab-data" class="tab">
       <h1 class="page-title">Stok & riwayat</h1>
+
+      <div class="card" id="kartu-nilai">
+        <div class="card-head"><h2>Nilai stok</h2></div>
+        <div class="segmented" id="cara-nilai" role="radiogroup" aria-label="Harga untuk menghitung nilai">
+          <button type="button" class="seg" data-cara="terakhir" role="radio">Harga beli terakhir</button>
+          <button type="button" class="seg" data-cara="rata" role="radio">Harga rata-rata</button>
+        </div>
+        <div class="nilai-ringkas" id="nilai-ringkas"></div>
+        <p class="muted small" id="nilai-catatan"></p>
+        <details class="nilai-detail"><summary>5 barang dengan nilai terbesar</summary><ol class="nilai-top" id="nilai-top"></ol></details>
+      </div>
+
+      <div class="card" id="kartu-kulak">
+        <div class="card-head"><h2>Perlu kulak</h2><span class="muted small" id="kulak-jumlah"></span></div>
+        <ul class="list kulak-list" id="kulak-list"></ul>
+      </div>
 
       <div class="card">
         <div class="card-head">

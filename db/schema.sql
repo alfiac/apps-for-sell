@@ -171,3 +171,6 @@ CREATE TABLE IF NOT EXISTS stok_pindah (
   CHECK (dari_toko <> ke_toko)
 );
 CREATE INDEX IF NOT EXISTS stok_pindah_waktu_idx ON stok_pindah (dibuat_pada DESC);
+
+-- ---------- v0.10: batas stok minimum per produk per toko ----------
+ALTER TABLE stok ADD COLUMN IF NOT EXISTS min_qty numeric(14,3) CHECK (min_qty IS NULL OR min_qty >= 0);
