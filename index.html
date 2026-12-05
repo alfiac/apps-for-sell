@@ -29,6 +29,11 @@
       <button id="sync-status" data-state="busy" aria-haspopup="dialog" title="Status sinkron, ketuk untuk detail">Memuat…</button>
     </div>
 
+    <div id="banner-simulasi" class="banner-simulasi" hidden role="status">
+      <span><strong>MODE SIMULASI</strong> · data latihan, terpisah dari data asli</span>
+      <button id="banner-keluar" class="link">Keluar</button>
+    </div>
+
     <div id="ios-hint" class="hint" hidden>
       <strong>Pasang di iPhone:</strong> ketuk <em>Bagikan</em> di Safari, lalu <em>Tambahkan ke Layar Utama</em>.
       <button id="btn-tutup-hint" class="link">Tutup</button>
@@ -87,6 +92,13 @@
             <span class="tile-teks"><strong>Pengaturan</strong><small>Token, ukuran teks, tema, posisi tombol</small></span>
           </button>
           <button class="tile-help" data-bantuan="pengaturan" aria-label="Bantuan: Pengaturan">?</button>
+        </div>
+        <div class="tile-wrap">
+          <button class="tile" data-act="simulasi">
+            <span class="tile-ico"><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg></span>
+            <span class="tile-teks"><strong>Mode simulasi</strong><small>Latihan tanpa mengubah data asli</small></span>
+          </button>
+          <button class="tile-help" data-bantuan="simulasi" aria-label="Bantuan: Mode simulasi">?</button>
         </div>
         <div class="tile-wrap">
           <button class="tile" data-act="tur">
@@ -352,6 +364,18 @@
           </div>
         </div>
 
+        <div id="kosongkan-wrap" class="card kosongkan" hidden>
+          <h2>Kosongkan data simulasi</h2>
+          <p class="muted">Menghapus semua pembelian, produk, stok, dan riwayat di <strong>database simulasi</strong>. Data asli tidak tersentuh. Tidak bisa dibatalkan.</p>
+          <form id="kosongkan-form">
+            <label>Ketik <code>HAPUS SEMUA</code> untuk konfirmasi
+              <input id="kosongkan-teks" autocomplete="off" placeholder="HAPUS SEMUA" />
+            </label>
+            <p id="kosongkan-msg" class="muted small"></p>
+            <div class="actions"><button type="submit" class="btn danger">Kosongkan data simulasi</button></div>
+          </form>
+        </div>
+
         <form id="gabung-form" class="card" hidden>
           <h2>Gabungkan produk</h2>
           <p class="muted">Semua pembelian, stok, dan riwayat dari <strong id="gabung-dari"></strong> pindah ke produk tujuan. Nama lama otomatis menjadi alias. Tindakan ini tidak bisa dibatalkan.</p>
@@ -377,6 +401,11 @@
         </label>
         <div class="actions"><button id="btn-sync" class="btn">Sinkron sekarang</button></div>
         <p class="muted small" id="app-versi"></p>
+      </div>
+      <div class="card">
+        <h2>Mode</h2>
+        <p id="mode-teks" class="muted"></p>
+        <div class="actions"><button type="button" id="btn-mode" class="btn"></button></div>
       </div>
       <div class="card">
         <h2>Tampilan</h2>
@@ -433,6 +462,7 @@
       <button class="menu-item" data-go="data"><span class="mi-ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7l8-4 8 4-8 4-8-4zM4 7v10l8 4 8-4V7M12 11v10"/></svg></span><span><strong>Stok & riwayat</strong><small>Toko A, Toko B, opname</small></span></button>
       <button class="menu-item" data-go="master"><span class="mi-ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span><span><strong>Master data</strong><small>Semua tabel database</small></span></button>
       <button class="menu-item" data-act="contoh"><span class="mi-ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/><path d="M7.5 15h9"/></svg></span><span><strong>Contoh nota</strong><small>Coba dengan foto simulasi</small></span></button>
+      <button class="menu-item" data-act="simulasi"><span class="mi-ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg></span><span><strong>Mode simulasi</strong><small>Latihan, data terpisah</small></span></button>
       <button class="menu-item" data-go="pengaturan"><span class="mi-ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span><span><strong>Pengaturan</strong><small>Token, sinkron, versi</small></span></button>
       <button class="menu-item" data-act="pasang" id="menu-pasang" hidden><span class="mi-ico"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14"/></svg></span><span><strong>Pasang aplikasi</strong><small>Ke layar utama</small></span></button>
     </div>

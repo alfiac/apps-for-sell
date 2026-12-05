@@ -2,6 +2,13 @@
 // Paket Hobby Vercel membatasi 12 fungsi per deploy, jadi endpoint tidak dibuat satu file per fungsi.
 import { json } from './http.js';
 
+// Mode dari header x-kulak-mode, atau ?mode=simulasi (untuk tautan foto)
+export function modeDari(request) {
+  const h = request.headers.get('x-kulak-mode');
+  if (h) return h === 'simulasi' ? 'simulasi' : 'utama';
+  return new URL(request.url).searchParams.get('mode') === 'simulasi' ? 'simulasi' : 'utama';
+}
+
 export function makeRouter(handlers) {
   const routes = {
   'POST foto': handlers.postFoto,

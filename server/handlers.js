@@ -1,7 +1,7 @@
 import { validatePayload, validateEditPayload, validateOpnamePayload } from '../core.js';
 import { savePembelian, getState, editPembelian, saveOpname, getRevisi, getLaporan } from './repo.js';
 import { json, checkToken, serverError } from './http.js';
-import { makeMasterToken, verifyMasterToken, checkPassword, listTable, mergeProduk, setAktif, TABLES } from './master.js';
+import { makeMasterToken, verifyMasterToken, checkPassword, listTable, mergeProduk, setAktif, kosongkanData, TABLES } from './master.js';
 
 const MAX_FOTO_BYTES = 4 * 1024 * 1024; // batas body fungsi Vercel ~4.5 MB
 const FOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -29,6 +29,8 @@ export function makeHandlers(deps) {
       ...(deps.blobAuth ? { blobAuth: deps.blobAuth() } : {}),
       token: Boolean(env.APP_TOKEN),
       master: Boolean(env.MASTER_PASSWORD),
+      mode: deps.simulasi ? 'simulasi' : 'utama',
+      simulasi: Boolean(env.DATABASE_URL_SIMULASI),
     };
     try {
       const q = await db();
@@ -85,7 +87,7 @@ export function makeHandlers(deps) {
     if (buf.length > MAX_FOTO_BYTES) return json({ error: 'Foto terlalu besar (maks 4 MB).' }, 413);
     try {
       const ext = type.split('/')[1].replace('jpeg', 'jpg');
-      const blob = await deps.putBlob(`nota/${new Date().toISOString().slice(0, 10)}.${ext}`, buf, {
+      const blob = await deps.putBlob(`${deps.fotoPrefix ?? ''}nota/${new Date().toISOString().slice(0, 10)}.${ext}`, buf, {
         access: 'public',
         contentType: type,
         addRandomSuffix: true,
@@ -227,7 +229,7 @@ export function makeHandlers(deps) {
       await new Promise((r) => setTimeout(r, deps.loginDelayMs ?? 800)); // perlambat tebakan password
       return json({ error: 'Password salah.' }, 401);
     }
-    return json({ token: makeMasterToken(masterSecret()), tabel: Object.entries(TABLES).map(([id, t]) => ({ id, label: t.label })) });
+    return json({ token: makeMasterToken(masterSecret()), simulasi: Boolean(deps.simulasi), tabel: Object.entries(TABLES).map(([id, t]) => ({ id, label: t.label })) });
   }
 
   async function getMasterTable(request) {
@@ -251,6 +253,12 @@ export function makeHandlers(deps) {
       if (body.aksi === 'gabung') return json(await mergeProduk(await db(), await tx(), body.dari, body.ke));
       if (body.aksi === 'arsip') return json(await setAktif(await db(), await tx(), body.id, false));
       if (body.aksi === 'aktifkan') return json(await setAktif(await db(), await tx(), body.id, true));
+      if (body.aksi === 'kosongkan') {
+        // hanya untuk database simulasi; database utama tidak bisa dikosongkan dari aplikasi
+        if (!deps.simulasi) return json({ error: 'Kosongkan data hanya tersedia di mode simulasi.' }, 403);
+        if (body.konfirmasi !== 'HAPUS SEMUA') return json({ error: 'Ketik HAPUS SEMUA untuk konfirmasi.' }, 400);
+        return json(await kosongkanData(await tx()));
+      }
       return json({ error: 'Aksi tidak dikenal.' }, 400);
     } catch (err) {
       if (err.status) return json({ error: err.message }, err.status);

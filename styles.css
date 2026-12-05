@@ -364,3 +364,16 @@ html[data-teks="sangat"] .tiles { grid-template-columns: 1fr; }
 .nota-foto-list figure { margin: 0; }
 .nota-foto-list img { display: block; width: 100%; border-radius: 10px; background: #fff; }
 .nota-foto-list figcaption { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+/* ---------- mode simulasi: warna aksen kuning tua supaya jelas berbeda dari data asli ---------- */
+html.mode-simulasi { --brand: #b45309; --brand-ink: #fffbeb; --brand-soft: #f6e6c6; }
+@media (prefers-color-scheme: dark) { html.mode-simulasi:not([data-theme="light"]) { --brand: #f59e0b; --brand-ink: #2a1a03; --brand-soft: #3a2a10; } }
+html.mode-simulasi[data-theme="dark"] { --brand: #f59e0b; --brand-ink: #2a1a03; --brand-soft: #3a2a10; }
+.banner-simulasi {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px;
+  padding: 10px 14px; border-radius: 14px; background: var(--brand); color: var(--brand-ink); font-size: 14px;
+  position: sticky; top: calc(6px + env(safe-area-inset-top, 0px)); z-index: 15; box-shadow: var(--shadow);
+}
+.banner-simulasi .link { color: inherit; text-decoration: underline; }
+.kosongkan { border-color: var(--err); }
+.btn.danger { border-color: var(--err); }

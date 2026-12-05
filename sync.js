@@ -8,7 +8,7 @@ const ENDPOINT = { pembelian: '/api/pembelian', edit: '/api/pembelian-edit', opn
 // deps: { getDb, setDb, saveDb, fotoGet, fotoDel, fetch, token, onStatus }
 export async function syncNow(deps) {
   const f = deps.fetch ?? fetch;
-  const headers = (extra = {}) => ({ ...(deps.token ? { 'x-app-token': deps.token } : {}), ...extra });
+  const headers = (extra = {}) => ({ ...(deps.token ? { 'x-app-token': deps.token } : {}), ...(deps.extraHeaders ?? {}), ...extra });
   const status = (state, text) => deps.onStatus?.(state, text);
 
   let db = deps.getDb();

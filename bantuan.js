@@ -92,6 +92,20 @@ export const BANTUAN = {
     ],
     tips: ['Ada dua barang yang sebenarnya sama? Tekan <b>Gabung</b> di tabel Produk.', 'Tekan <b>Kunci</b> setelah selesai.'],
   },
+  simulasi: {
+    judul: 'Mode simulasi',
+    intro: 'Untuk latihan dan mencoba. Semua catatan masuk ke database latihan, terpisah dari data asli.',
+    langkah: [
+      'Ketuk <b>Mode simulasi</b> di Beranda atau di menu.',
+      'Di atas layar muncul tanda kuning <b>MODE SIMULASI</b>. Warna aplikasi juga berubah kuning.',
+      'Coba foto nota, simpan, edit, atau buka <b>Contoh nota</b>. Data asli tidak berubah.',
+      'Selesai? Ketuk <b>Keluar</b> di tanda kuning untuk kembali ke data asli.',
+    ],
+    tips: [
+      'Contoh nota selalu berjalan di mode simulasi.',
+      'Data latihan bisa dikosongkan dari <b>Master data</b> → <b>Kosongkan data simulasi</b> (hanya muncul di mode simulasi).',
+    ],
+  },
   pengaturan: {
     judul: 'Pengaturan',
     intro: 'Mengatur sambungan ke server dan tampilan aplikasi.',

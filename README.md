@@ -97,6 +97,14 @@ Sumber data: Neon bila `DATABASE_URL` ada di `.env`, kalau tidak: database lokal
 
 Agar label benar: di koreksi per baris, ketik **persis seperti tercetak**, termasuk singkatan. Pembetulan nama produk dilakukan di tabel nota, bukan di teks baris.
 
+## Mode simulasi (data latihan terpisah)
+
+Menu **Mode simulasi** memindahkan aplikasi ke database latihan: catatan, antrean, dan foto (folder `simulasi/`) terpisah dari data asli. Selama aktif, aplikasi berwarna kuning dengan tanda **MODE SIMULASI** di atas. **Contoh nota** selalu berjalan di mode simulasi.
+
+Setup sekali: buat branch database di Neon, lalu di Vercel isi `DATABASE_URL_SIMULASI` dengan connection string branch itu (Production dan Preview), lalu Redeploy. Tabel dibuat otomatis.
+
+Data simulasi bisa dikosongkan dari **Master data → Kosongkan data simulasi** (wajib mengetik `HAPUS SEMUA`). Tombol ini hanya muncul di mode simulasi; database utama tidak bisa dikosongkan dari aplikasi.
+
 ## Menu Master (khusus pemilik)
 
 Menu **Master data** menampilkan semua tabel database (produk, mutasi stok, pembelian, item, supplier, revisi, opname, alias, log) dengan pencarian, halaman, dan unduh CSV. Di tabel produk ada tombol **Gabung** (menyatukan produk duplikat beserta stok dan riwayatnya; nama lama menjadi alias) dan **Arsip**.

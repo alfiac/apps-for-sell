@@ -9,10 +9,12 @@ import { fotoPut, fotoGet, fotoDel, prepareImage } from './idb.js';
 import { syncNow } from './sync.js';
 import { initMaster, openMaster } from './master-ui.js';
 import { initFab } from './fab.js';
+import { getMode, isSimulasi, modeHeaders, setMode, kunciData } from './mode.js';
 import { pasangTombolBantuan, bukaBantuan, bantuanPertamaKali, resetBantuan } from './bantuan.js';
 import { initLaporan, muatLaporan, ringkasBulanIni } from './laporan-ui.js';
 
-const STORAGE_KEY = 'kulak-db-v1';
+// data lokal dipisah per mode: kulak-db-v1 (asli) dan kulak-db-v1-simulasi (latihan)
+const STORAGE_KEY = kunciData('kulak-db-v1');
 const TOKEN_KEY = 'kulak-token';
 const OCR_ENGINE = 'tesseract.js@5.1.1';
 const OCR_LANG = 'ind+eng';
@@ -52,7 +54,7 @@ const rp = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
 const num = (n) => Number(n || 0).toLocaleString('id-ID');
 const today = () => new Date().toISOString().slice(0, 10);
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
-const authHeaders = () => (getToken() ? { 'x-app-token': getToken() } : {});
+const authHeaders = () => ({ ...(getToken() ? { 'x-app-token': getToken() } : {}), ...modeHeaders() });
 
 // ---------- navigasi tab ----------
 let currentTab = 'input';
@@ -84,10 +86,16 @@ menu.addEventListener('click', (e) => {
   if (item.dataset.go) showTab(item.dataset.go);
   else if (item.dataset.act === 'contoh') openContoh();
   else if (item.dataset.act === 'pasang') pasang();
+  else if (item.dataset.act === 'simulasi') gantiMode();
 });
 
 // ---------- contoh nota (foto simulasi untuk mencoba OCR) ----------
 async function openContoh() {
+  if (!isSimulasi()) {
+    if (!confirm('Contoh nota dijalankan di MODE SIMULASI, supaya latihan tidak tercampur dengan data asli. Pindah ke mode simulasi sekarang?')) return;
+    setMode('simulasi', { bukaContoh: true });
+    return;
+  }
   const dlg = $('contoh');
   const list = $('contoh-list');
   dlg.showModal();
@@ -660,6 +668,7 @@ async function runSync() {
     fotoGet,
     fotoDel,
     token: getToken(),
+    extraHeaders: modeHeaders(),
     onStatus: setStatus,
   });
   syncing = false;
@@ -888,13 +897,40 @@ $('btn-tutup-hint').addEventListener('click', () => {
 });
 
 // versi yang sedang berjalan (untuk memastikan update sudah masuk)
-fetch('/api/health').then((r) => r.json()).then((h) => {
-  $('app-versi').textContent = `Versi ${h.commit} · database ${h.db}${h.blob ? '' : ' · penyimpanan foto belum diatur'}${h.master ? '' : ' · master belum diatur'}`;
+fetch('/api/health', { headers: modeHeaders() }).then((r) => r.json()).then((h) => {
+  $('app-versi').textContent = `Versi ${h.commit} · ${h.mode === 'simulasi' ? 'MODE SIMULASI · ' : ''}database ${h.db}${h.blob ? '' : ' · penyimpanan foto belum diatur'}${h.master ? '' : ' · master belum diatur'}${h.simulasi ? '' : ' · database simulasi belum diatur'}`;
 }).catch(() => { $('app-versi').textContent = 'Server tidak terjangkau (offline).'; });
+
+// ---------- mode simulasi ----------
+function terapkanMode() {
+  const sim = isSimulasi();
+  document.documentElement.classList.toggle('mode-simulasi', sim);
+  $('banner-simulasi').hidden = !sim;
+  $('mode-teks').textContent = sim
+    ? 'Sedang di MODE SIMULASI: semua catatan masuk ke database latihan, terpisah dari data asli.'
+    : 'Sedang memakai data asli.';
+  $('btn-mode').textContent = sim ? 'Kembali ke data asli' : 'Masuk mode simulasi';
+  document.querySelectorAll('[data-act="simulasi"] strong').forEach((s) => { s.textContent = sim ? 'Keluar simulasi' : 'Mode simulasi'; });
+}
+function gantiMode() {
+  const ke = isSimulasi() ? 'utama' : 'simulasi';
+  const pesan = ke === 'simulasi'
+    ? 'Masuk MODE SIMULASI? Catatan yang dibuat masuk ke database latihan dan tidak mengubah data asli.'
+    : 'Kembali ke data asli? Catatan simulasi tetap tersimpan di database latihan.';
+  if (confirm(pesan)) setMode(ke);
+}
+$('btn-mode').addEventListener('click', gantiMode);
+$('banner-keluar').addEventListener('click', gantiMode);
+terapkanMode();
 
 $('cari-stok').addEventListener('input', renderData);
 $('tampil-arsip').addEventListener('change', renderData);
-initMaster({ getDb: () => db, onChanged: runSync });
+initMaster({
+  getDb: () => db,
+  onChanged: runSync,
+  // database simulasi dikosongkan: data lokal simulasi ikut dikosongkan
+  onKosong: () => { db = { ...emptyDb(), outbox: [], opname: [], alias: {} }; saveDb(); runSync(); },
+});
 initLaporan({ getDb: () => db, authHeaders });
 pasangTombolBantuan();
 
@@ -914,6 +950,7 @@ document.querySelector('#tab-beranda .tiles').addEventListener('click', (e) => {
   else if (t.dataset.act === 'manual') openEditorNew([blankRow(), blankRow(), blankRow()], null);
   else if (t.dataset.act === 'contoh') openContoh();
   else if (t.dataset.act === 'tur') bukaBantuan('beranda');
+  else if (t.dataset.act === 'simulasi') gantiMode();
 });
 $('ke-beranda').addEventListener('click', () => showTab('beranda'));
 $('reset-bantuan').addEventListener('click', () => { resetBantuan(); bukaBantuan(currentTab); });
@@ -938,3 +975,6 @@ renderStrip();
 showFotoCard(false);
 showTab('beranda');
 runSync();
+try {
+  if (localStorage.getItem('kulak-buka-contoh') === '1') { localStorage.removeItem('kulak-buka-contoh'); openContoh(); }
+} catch { /* abaikan */ }

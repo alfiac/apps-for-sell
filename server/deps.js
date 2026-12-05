@@ -39,14 +39,25 @@ async function getBlob(url) {
   return { stream: r.stream, contentType: r.blob.contentType, size: r.blob.size };
 }
 
-// Handler produksi: Neon untuk data (skema dimigrasi otomatis), Vercel Blob untuk foto.
-export const handlers = makeHandlers({
-  getQuery,
-  getTx,
-  putBlob,
-  getBlob,
-  ensureSchema: makeEnsureSchema(getQuery),
-  schemaHash: SCHEMA_HASH,
-  blobReady: () => Boolean(caraAuth()),
-  blobAuth: caraAuth,
-});
+// Dua set handler dengan kode yang sama:
+// - utama   : data asli (DATABASE_URL), foto di nota/...
+// - simulasi: database terpisah (DATABASE_URL_SIMULASI, mis. branch Neon), foto di simulasi/nota/...
+function buat(envName, simulasi) {
+  const q = () => getQuery(envName);
+  return makeHandlers({
+    getQuery: q,
+    getTx: () => getTx(envName),
+    putBlob,
+    getBlob,
+    ensureSchema: makeEnsureSchema(q),
+    schemaHash: SCHEMA_HASH,
+    blobReady: () => Boolean(caraAuth()),
+    blobAuth: caraAuth,
+    simulasi,
+    fotoPrefix: simulasi ? 'simulasi/' : '',
+  });
+}
+
+export const handlers = buat('DATABASE_URL', false);
+export const handlersSimulasi = buat('DATABASE_URL_SIMULASI', true);
+export const simulasiSiap = () => Boolean(process.env.DATABASE_URL_SIMULASI);

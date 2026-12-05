@@ -181,3 +181,14 @@ export async function setAktif(q, tx, produkId, aktif) {
   ]);
   return { ok: true };
 }
+
+// Kosongkan semua data transaksi dan produk (dipakai hanya untuk database simulasi).
+// Tabel toko dan versi skema tetap; nomor id mulai lagi dari 1.
+export async function kosongkanData(tx) {
+  await tx([
+    [`TRUNCATE pembelian_item, pembelian_revisi, pembelian, stok_mutasi, stok_opname, stok,
+              alias_produk, produk, supplier, master_log RESTART IDENTITY CASCADE`, []],
+    ["INSERT INTO master_log (aksi, detail) VALUES ('kosongkan_data', '{}'::jsonb)", []],
+  ]);
+  return { ok: true };
+}

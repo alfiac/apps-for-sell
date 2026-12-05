@@ -1,6 +1,9 @@
 // Menu Master: lihat semua tabel database, cari, halaman, unduh CSV, arsip dan gabung produk.
 // Password dicek di server (MASTER_PASSWORD). Token sesi disimpan di sessionStorage (hilang saat tab ditutup).
-const SESSION_KEY = 'kulak-master-token';
+import { modeHeaders, isSimulasi } from './mode.js';
+
+// token sesi dipisah per mode (database asli dan simulasi punya sesi sendiri)
+const SESSION_KEY = isSimulasi() ? 'kulak-master-token-simulasi' : 'kulak-master-token';
 const LIMIT = 50;
 
 const $ = (id) => document.getElementById(id);
@@ -16,7 +19,7 @@ const getToken = () => { try { return sessionStorage.getItem(SESSION_KEY) || '';
 const setToken = (t) => { try { t ? sessionStorage.setItem(SESSION_KEY, t) : sessionStorage.removeItem(SESSION_KEY); } catch { /* abaikan */ } };
 
 async function api(path, init = {}) {
-  const r = await fetch(path, { ...init, headers: { 'content-type': 'application/json', 'x-master-token': getToken(), ...(init.headers ?? {}) } });
+  const r = await fetch(path, { ...init, headers: { 'content-type': 'application/json', 'x-master-token': getToken(), ...modeHeaders(), ...(init.headers ?? {}) } });
   const body = await r.json().catch(() => ({}));
   if (r.status === 401 && path !== '/api/master-login') {
     lock('Sesi master berakhir. Masukkan password lagi.');
@@ -69,6 +72,22 @@ export function initMaster(d) {
   $('master-table').addEventListener('click', onTableClick);
   $('gabung-form').addEventListener('submit', onGabung);
   $('gabung-batal').addEventListener('click', () => { $('gabung-form').hidden = true; });
+  $('kosongkan-wrap').hidden = !isSimulasi();
+  $('kosongkan-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const konfirmasi = $('kosongkan-teks').value.trim();
+    if (konfirmasi !== 'HAPUS SEMUA') { $('kosongkan-msg').textContent = 'Ketik HAPUS SEMUA (huruf besar) untuk melanjutkan.'; return; }
+    $('kosongkan-msg').textContent = 'Mengosongkan…';
+    try {
+      await api('/api/master-action', { method: 'POST', body: JSON.stringify({ aksi: 'kosongkan', konfirmasi }) });
+      $('kosongkan-teks').value = '';
+      $('kosongkan-msg').textContent = 'Database simulasi sudah kosong.';
+      await load();
+      deps.onKosong?.();
+    } catch (err) {
+      $('kosongkan-msg').textContent = err.message;
+    }
+  });
 }
 
 export function openMaster() {
@@ -146,7 +165,7 @@ async function onTableClick(e) {
     try {
       let src = url;
       if (url.startsWith('/api/foto-lihat')) {
-        const r = await fetch(url, { headers: { 'x-master-token': getToken() } });
+        const r = await fetch(url, { headers: { 'x-master-token': getToken(), ...modeHeaders() } });
         if (!r.ok) throw new Error(`Foto tidak bisa dimuat (${r.status}).`);
         src = URL.createObjectURL(await r.blob());
       }
