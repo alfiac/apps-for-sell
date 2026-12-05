@@ -8,6 +8,7 @@ import {
 import { fotoPut, fotoGet, fotoDel, prepareImage } from './idb.js';
 import { syncNow } from './sync.js';
 import { initMaster, openMaster } from './master-ui.js';
+import { initFab } from './fab.js';
 
 const STORAGE_KEY = 'kulak-db-v1';
 const TOKEN_KEY = 'kulak-token';
@@ -67,7 +68,9 @@ function showTab(name) {
 
 // ---------- menu mengambang ----------
 const menu = $('menu');
-$('fab').addEventListener('click', () => (menu.open ? menu.close() : menu.showModal()));
+initFab($('fab'), () => (menu.open ? menu.close() : menu.showModal()));
+// keyboard: Enter/Spasi tetap membuka menu
+$('fab').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); menu.showModal(); } });
 document.querySelectorAll('dialog').forEach((d) => {
   d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-close]')) d.close(); }); // klik di luar = tutup
 });

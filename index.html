@@ -202,7 +202,7 @@
 
       <form id="master-login" class="card">
         <h2>Masukkan password master</h2>
-        <p class="muted">Halaman ini menampilkan semua isi database. Password diatur di Vercel (<code>MASTER_PASSWORD</code>).</p>
+        <p class="muted">Halaman ini menampilkan semua isi database.</p>
         <label class="sr-only" for="master-password">Password master</label>
         <input id="master-password" type="password" autocomplete="current-password" placeholder="Password master" required />
         <p id="master-login-msg" class="err-text small"></p>
@@ -252,6 +252,23 @@
         </label>
         <div class="actions"><button id="btn-sync" class="btn">Sinkron sekarang</button></div>
         <p class="muted small" id="app-versi"></p>
+      </div>
+      <div class="card">
+        <h2>Tampilan</h2>
+        <div class="seg-label">Tema</div>
+        <div class="segmented tiga" role="radiogroup" aria-label="Tema" id="pilih-tema">
+          <button type="button" class="seg" data-tema="auto" role="radio">Otomatis</button>
+          <button type="button" class="seg" data-tema="light" role="radio">Terang</button>
+          <button type="button" class="seg" data-tema="dark" role="radio">Gelap</button>
+        </div>
+        <div class="seg-label" style="margin-top:12px">Posisi tombol menu</div>
+        <div class="segmented" role="radiogroup" aria-label="Posisi tombol menu" id="pilih-posisi">
+          <button type="button" class="seg" data-posisi="kiri-atas" role="radio">Kiri atas</button>
+          <button type="button" class="seg" data-posisi="kanan-atas" role="radio">Kanan atas</button>
+          <button type="button" class="seg" data-posisi="kiri-bawah" role="radio">Kiri bawah</button>
+          <button type="button" class="seg" data-posisi="kanan-bawah" role="radio">Kanan bawah</button>
+        </div>
+        <p class="muted small">Atau tahan tombol menu sebentar, lalu geser ke mana saja. Posisi tersimpan di perangkat ini.</p>
       </div>
       <div class="card">
         <h2>Aplikasi</h2>

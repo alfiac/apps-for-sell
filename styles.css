@@ -262,3 +262,11 @@ table { width: 100%; border-collapse: collapse; }
 /* isi tab tidak boleh melebar mengikuti tabel lebar (tabel menggulir di dalam kartunya sendiri) */
 .tab.active > *, #master-body > * { min-width: 0; }
 #master-body { display: grid; gap: 12px; min-width: 0; }
+
+/* ---------- tema & posisi tombol menu ---------- */
+.segmented.tiga { grid-template-columns: repeat(3, 1fr); }
+#pilih-posisi { grid-template-columns: 1fr 1fr; }
+.fab.bebas { right: auto !important; bottom: auto !important; }
+.fab.geser { transform: scale(1.12); box-shadow: 0 14px 34px rgba(0, 0, 0, .3); cursor: grabbing; transition: none; }
+.fab.siap { animation: siap .4s ease; }
+@keyframes siap { 50% { transform: scale(1.15); } }
