@@ -30,6 +30,7 @@ function fakeFetch({ down = false } = {}) {
     if (url === '/api/state') return h.getStateHandler(req);
     if (url === '/api/pembelian') return h.postPembelian(req);
     if (url === '/api/foto') return h.postFoto(req);
+    if (url === '/api/pembelian-foto') return h.postFotoSusulan(req);
     return new Response('not found', { status: 404 });
   };
 }
@@ -96,4 +97,41 @@ test('token salah: antrean tidak berubah, status error', async () => {
   assert.equal(d.getDb().outbox.length, 1);
   assert.deepEqual(d.state.statuses.at(-1)[0], 'error');
   assert.match(d.state.statuses.at(-1)[1], /Token/);
+});
+
+test('Blob belum diatur: data tetap terkirim, foto menyusul setelah Blob siap', async () => {
+  let blobSiap = false;
+  const q = async (t, p = []) => (await pg.query(t, p)).rows;
+  h = makeHandlers({
+    getQuery: () => q,
+    putBlob: async (path) => ({ url: 'https://blob.test/' + path }),
+    blobReady: () => blobSiap,
+    env: { APP_TOKEN: 'tok' },
+  });
+  const d = deviceWithPurchase({ withFoto: true });
+  await syncNow(d.deps({ fetch: fakeFetch() }));
+  let db = d.getDb();
+  assert.equal(db.pembelian.length, 1, 'pembelian sudah sampai server');
+  assert.equal(db.pembelian[0].fotoUrl, null);
+  assert.deepEqual(db.outbox.map((o) => o.type), ['foto'], 'foto masuk antrean susulan');
+  assert.equal(fotos.size, 1, 'foto tetap disimpan di HP');
+  assert.match(d.state.statuses.at(-1)[1], /foto menunggu/);
+
+  blobSiap = true;
+  await syncNow(d.deps({ fetch: fakeFetch() }));
+  db = d.getDb();
+  assert.equal(db.outbox.length, 0);
+  assert.equal(fotos.size, 0);
+  assert.match(db.pembelian[0].fotoUrl, /^https:\/\/blob\.test\/nota\//);
+  assert.equal(d.state.statuses.at(-1)[0], 'ok');
+});
+
+test('error server menampilkan detail singkat', async () => {
+  const d = deviceWithPurchase();
+  const broken = async (url) => (url === '/api/pembelian'
+    ? new Response(JSON.stringify({ error: 'Terjadi kesalahan di server.', detail: 'relation "x" does not exist' }), { status: 500 })
+    : new Response('{}', { status: 200 }));
+  await syncNow(d.deps({ fetch: broken }));
+  assert.match(d.state.statuses.at(-1)[1], /Terjadi kesalahan di server.: relation "x" does not exist/);
+  assert.equal(d.getDb().outbox.length, 1, 'data tidak hilang');
 });

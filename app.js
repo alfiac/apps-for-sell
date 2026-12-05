@@ -634,11 +634,13 @@ function renderData() {
     </tr>`;
   }).join('') || `<tr><td colspan="4" class="muted">${cari ? 'Tidak ada produk yang cocok' : 'Belum ada produk'}</td></tr>`;
 
-  const label = { pembelian: 'Pembelian', edit: 'Edit pembelian', opname: 'Penyesuaian stok' };
+  const label = { pembelian: 'Pembelian', edit: 'Edit pembelian', opname: 'Penyesuaian stok', foto: 'Foto susulan' };
   $('antrean').innerHTML = db.outbox.length
     ? db.outbox.map((o) => {
       const t = o.type ?? 'pembelian';
-      const info = t === 'opname'
+      const info = t === 'foto'
+        ? 'Foto nota menunggu penyimpanan foto diatur di Vercel'
+        : t === 'opname'
         ? `${esc(o.nama)} · Toko ${o.tokoKode} → ${num(o.qtyBaru)}`
         : `${esc(o.tanggal)} · ${esc(o.supplier || '-')} → Toko ${o.tokoSimpan} · ${o.items.length} item${o.fotoId ? ' · ada foto' : ''}${o.ocr ? ' · data OCR' : ''}`;
       return `<li><span class="chip">${label[t]}</span> ${info}${o.error ? ` <span class="err-text">${esc(o.error)}</span>` : ''}</li>`;

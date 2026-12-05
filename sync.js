@@ -1,4 +1,6 @@
 // Sinkron antrean (outbox) ke server, lalu ambil data terbaru dari server.
+// Urutan per pembelian: upload foto -> kirim data. Bila penyimpanan foto belum diatur di server,
+// data tetap dikirim dan fotonya masuk antrean "foto susulan" (tetap tersimpan di HP sampai terkirim).
 import { fromServerState } from './core.js';
 
 const ENDPOINT = { pembelian: '/api/pembelian', edit: '/api/pembelian-edit', opname: '/api/opname' };
@@ -12,31 +14,57 @@ export async function syncNow(deps) {
   let db = deps.getDb();
   db.outbox ??= [];
   let sent = 0;
+  let blobBelumSiap = false;
+
+  const uploadFoto = async (fotoId) => {
+    const blob = await deps.fotoGet(fotoId);
+    if (!blob) return { hilang: true };
+    const r = await f('/api/foto', { method: 'POST', headers: headers({ 'content-type': blob.type || 'image/jpeg' }), body: blob });
+    if (r.ok) return { url: (await r.json()).url };
+    if (r.status === 413 || r.status === 415) return { ditolak: true };
+    const j = await r.clone().json().catch(() => ({}));
+    if (r.status === 503 && j.kode === 'blob_belum_diatur') return { belumSiap: true };
+    return { gagal: r };
+  };
 
   try {
     for (const item of [...db.outbox]) {
-      // 1) upload foto dulu bila ada
-      if ((item.type ?? 'pembelian') === 'pembelian' && item.fotoId && !item.fotoUrl) {
-        const blob = await deps.fotoGet(item.fotoId);
-        if (blob) {
-          const r = await f('/api/foto', { method: 'POST', headers: headers({ 'content-type': blob.type || 'image/jpeg' }), body: blob });
-          if (r.ok) {
-            item.fotoUrl = (await r.json()).url;
-            deps.saveDb();
-          } else if (r.status === 413 || r.status === 415) {
-            item.fotoError = 'Foto ditolak server, pembelian dikirim tanpa foto.';
-          } else {
-            return status('error', await errorText(r));
-          }
+      const type = item.type ?? 'pembelian';
+
+      // foto yang menyusul untuk pembelian yang sudah tersimpan
+      if (type === 'foto') {
+        if (blobBelumSiap) continue;
+        const u = await uploadFoto(item.fotoId);
+        if (u.belumSiap) { blobBelumSiap = true; continue; }
+        if (u.gagal) return status('error', await errorText(u.gagal));
+        if (u.url) {
+          const r = await f('/api/pembelian-foto', { method: 'POST', headers: headers({ 'content-type': 'application/json' }), body: JSON.stringify({ clientId: item.clientId, fotoUrl: u.url }) });
+          if (!r.ok && r.status !== 404) return status('error', await errorText(r));
         }
+        db.outbox = db.outbox.filter((x) => x !== item);
+        await deps.fotoDel(item.fotoId).catch(() => {});
+        deps.saveDb();
+        sent++;
+        continue;
+      }
+
+      // 1) upload foto dulu bila ada
+      let fotoNanti = null;
+      if (type === 'pembelian' && item.fotoId && !item.fotoUrl) {
+        const u = blobBelumSiap ? { belumSiap: true } : await uploadFoto(item.fotoId);
+        if (u.url) { item.fotoUrl = u.url; deps.saveDb(); }
+        else if (u.ditolak) item.fotoError = 'Foto ditolak server, pembelian dikirim tanpa foto.';
+        else if (u.belumSiap) { blobBelumSiap = true; fotoNanti = item.fotoId; }
+        else if (u.gagal) return status('error', await errorText(u.gagal));
       }
 
       // 2) kirim ke endpoint sesuai jenis antrean
-      const { fotoId, fotoError, error, type, ...body } = item;
-      const r = await f(ENDPOINT[type ?? 'pembelian'] ?? ENDPOINT.pembelian, { method: 'POST', headers: headers({ 'content-type': 'application/json' }), body: JSON.stringify(body) });
+      const { fotoId, fotoError, error, type: _t, ...body } = item;
+      const r = await f(ENDPOINT[type] ?? ENDPOINT.pembelian, { method: 'POST', headers: headers({ 'content-type': 'application/json' }), body: JSON.stringify(body) });
       if (r.ok) {
-        db.outbox = db.outbox.filter((x) => x.clientId !== item.clientId);
-        if (fotoId) await deps.fotoDel(fotoId).catch(() => {});
+        db.outbox = db.outbox.filter((x) => x !== item);
+        if (fotoNanti) db.outbox.push({ type: 'foto', clientId: item.clientId, fotoId: fotoNanti });
+        else if (fotoId) await deps.fotoDel(fotoId).catch(() => {});
         deps.saveDb();
         sent++;
       } else if (r.status === 400 || (r.status === 404 && type === 'edit')) {
@@ -55,10 +83,11 @@ export async function syncNow(deps) {
     fresh.outbox = db.outbox ?? [];
     deps.setDb(fresh);
     deps.saveDb();
-    const pending = fresh.outbox.length;
-    return status(pending ? 'warn' : 'ok', pending
-      ? `${pending} data ditolak server, cek di menu Stok & riwayat.`
-      : `Tersinkron${sent ? `: ${sent} data terkirim` : ''}.`);
+    const ditolak = fresh.outbox.filter((o) => o.error).length;
+    const fotoTunggu = fresh.outbox.filter((o) => o.type === 'foto').length;
+    if (ditolak) return status('warn', `${ditolak} data ditolak server, cek di menu Stok & riwayat.`);
+    if (fotoTunggu) return status('warn', `Data tersimpan. ${fotoTunggu} foto menunggu penyimpanan foto diatur di Vercel.`);
+    return status('ok', `Tersinkron${sent ? `: ${sent} data terkirim` : ''}.`);
   } catch (err) {
     return status('offline', 'Offline: data disimpan di perangkat dan akan dikirim saat online.');
   }
@@ -69,7 +98,9 @@ async function errorText(r) {
   if (r.status === 401) return 'Token aplikasi salah atau belum diisi. Ketuk di sini untuk mengisi.';
   try {
     const j = await r.json();
-    return j.error ?? `Server error ${r.status}`;
+    // sertakan detail singkat supaya penyebab error server bisa dilacak
+    const detail = j.detail ? `: ${String(j.detail).slice(0, 140)}` : '';
+    return (j.error ?? `Server error ${r.status}`) + detail;
   } catch {
     return `Server error ${r.status}`;
   }

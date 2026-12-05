@@ -31,7 +31,7 @@ const handlers = makeHandlers({
   env: { APP_TOKEN: process.env.APP_TOKEN ?? '', MASTER_PASSWORD: process.env.MASTER_PASSWORD ?? 'master-lokal' },
   ensureSchema: makeEnsureSchema(() => q),
   schemaHash: SCHEMA_HASH,
-  blobReady: true,
+  blobReady: () => process.env.BLOB_OFF !== '1', // BLOB_OFF=1 untuk mensimulasikan Blob belum diatur
 });
 
 const routes = {
@@ -43,6 +43,7 @@ const routes = {
   'GET /api/revisi': handlers.getRevisiHandler,
   'GET /api/health': handlers.healthHandler,
   'GET /api/laporan': handlers.getLaporanHandler,
+  'POST /api/pembelian-foto': handlers.postFotoSusulan,
   'POST /api/master-login': handlers.postMasterLogin,
   'GET /api/master-table': handlers.getMasterTable,
   'POST /api/master-action': handlers.postMasterAction,

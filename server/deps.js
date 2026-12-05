@@ -10,4 +10,5 @@ export const handlers = makeHandlers({
   putBlob: put,
   ensureSchema: makeEnsureSchema(getQuery),
   schemaHash: SCHEMA_HASH,
+  blobReady: () => Boolean(process.env.BLOB_READ_WRITE_TOKEN),
 });

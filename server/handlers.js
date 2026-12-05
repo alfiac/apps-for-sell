@@ -9,6 +9,9 @@ const FOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 // deps: { getQuery: () => q, putBlob: (path, data, opts) => Promise<{url}>, env }
 export function makeHandlers(deps) {
   const env = deps.env ?? process.env;
+  // penyimpanan foto siap? produksi: ada BLOB_READ_WRITE_TOKEN; dev/test bisa memaksa lewat deps.blobReady
+  const blobSiap = () => (typeof deps.blobReady === 'function' ? deps.blobReady()
+    : deps.blobReady !== undefined ? Boolean(deps.blobReady) : Boolean(env.BLOB_READ_WRITE_TOKEN));
   // Koneksi database, dengan migrasi skema otomatis bila tersedia
   const db = async () => {
     if (deps.ensureSchema) await deps.ensureSchema();
@@ -22,7 +25,7 @@ export function makeHandlers(deps) {
       commit: env.VERCEL_GIT_COMMIT_SHA ? env.VERCEL_GIT_COMMIT_SHA.slice(0, 7) : 'lokal',
       db: 'belum diatur',
       skema: null,
-      blob: Boolean(env.BLOB_READ_WRITE_TOKEN) || Boolean(deps.blobReady),
+      blob: blobSiap(),
       token: Boolean(env.APP_TOKEN),
       master: Boolean(env.MASTER_PASSWORD),
     };
@@ -71,6 +74,9 @@ export function makeHandlers(deps) {
   async function postFoto(request) {
     const denied = checkToken(request, env);
     if (denied) return denied;
+    if (deps.blobReady !== undefined && !blobSiap()) {
+      return json({ error: 'Penyimpanan foto belum diatur di Vercel (Storage → Blob). Data pembelian tetap dikirim, foto menyusul.', kode: 'blob_belum_diatur' }, 503);
+    }
     const type = (request.headers.get('content-type') ?? '').split(';')[0].trim();
     if (!FOTO_TYPES.has(type)) return json({ error: 'Foto harus JPEG, PNG, atau WebP.' }, 415);
     const buf = Buffer.from(await request.arrayBuffer());
@@ -132,6 +138,23 @@ export function makeHandlers(deps) {
     if (!Number.isInteger(id) || id <= 0) return json({ error: 'pembelianId tidak valid.' }, 400);
     try {
       return json({ revisi: await getRevisi((await db()), id) });
+    } catch (err) {
+      return serverError(err);
+    }
+  }
+
+  // POST /api/pembelian-foto { clientId, fotoUrl }: pasang foto yang menyusul ke pembelian yang sudah tersimpan
+  async function postFotoSusulan(request) {
+    const denied = checkToken(request, env);
+    if (denied) return denied;
+    const b = await request.json().catch(() => null);
+    if (!b || typeof b.clientId !== 'string' || typeof b.fotoUrl !== 'string' || !/^(https:\/\/|\/dev-foto\/)/.test(b.fotoUrl)) {
+      return json({ error: 'clientId dan fotoUrl wajib.' }, 400);
+    }
+    try {
+      const rows = await (await db())('UPDATE pembelian SET foto_url = COALESCE(foto_url, $2) WHERE client_id = $1 RETURNING id', [b.clientId, b.fotoUrl]);
+      if (!rows.length) return json({ error: 'Pembelian belum ada di server.' }, 404);
+      return json({ id: Number(rows[0].id) });
     } catch (err) {
       return serverError(err);
     }
@@ -204,6 +227,6 @@ export function makeHandlers(deps) {
 
   return {
     getStateHandler, postPembelian, postFoto, postEdit, postOpname, getRevisiHandler, healthHandler,
-    postMasterLogin, getMasterTable, postMasterAction, getLaporanHandler,
+    postMasterLogin, getMasterTable, postMasterAction, getLaporanHandler, postFotoSusulan,
   };
 }
