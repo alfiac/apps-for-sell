@@ -530,6 +530,25 @@
     <div class="actions" style="margin-top:12px"><button class="btn primary block" data-close>Mengerti</button></div>
   </dialog>
 
+  <dialog id="batal-dlg" class="sheet" aria-labelledby="batal-judul">
+    <div class="sheet-head">
+      <strong id="batal-judul">Batalkan pembelian</strong>
+      <button class="sheet-close" data-close aria-label="Tutup">✕</button>
+    </div>
+    <p id="batal-info" class="status-teks"></p>
+    <p class="muted">Stok dari nota ini dikurangi kembali. Nota tetap tersimpan sebagai <b>dibatalkan</b> di Master data untuk jejak, tetapi tidak dihitung di stok, laporan, dan harga beli.</p>
+    <form id="batal-form">
+      <label>Alasan (wajib)
+        <input id="batal-alasan" autocomplete="off" placeholder="mis. nota terinput dua kali" />
+      </label>
+      <p id="batal-msg" class="err-text small"></p>
+      <div class="actions">
+        <button type="submit" class="btn danger">Batalkan pembelian</button>
+        <button type="button" class="btn ghost" data-close>Kembali</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="produk-dlg" class="sheet" aria-labelledby="detail-judul">
     <div class="sheet-head">
       <strong id="detail-judul">Produk</strong>

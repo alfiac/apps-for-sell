@@ -41,7 +41,7 @@ export const TABLES = {
     from: `SELECT p.id, p.nama, p.aktif,
              COALESCE(sa.qty, 0) AS stok_a, COALESCE(sb.qty, 0) AS stok_b, sa.min_qty AS min_a, sb.min_qty AS min_b,
              (SELECT i.harga FROM pembelian_item i JOIN pembelian b ON b.id = i.pembelian_id
-              WHERE i.produk_id = p.id ORDER BY b.tanggal DESC, i.id DESC LIMIT 1) AS harga_terakhir,
+              WHERE i.produk_id = p.id AND b.dibatalkan_pada IS NULL ORDER BY b.tanggal DESC, i.id DESC LIMIT 1) AS harga_terakhir,
              (SELECT count(*) FROM pembelian_item i WHERE i.produk_id = p.id) AS jumlah_beli,
              (SELECT count(*) FROM alias_produk a WHERE a.produk_id = p.id) AS jumlah_alias,
              to_char(p.dibuat_pada AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS dibuat
@@ -66,9 +66,11 @@ export const TABLES = {
              (SELECT count(*) FROM pembelian_revisi r WHERE r.pembelian_id = b.id) AS revisi,
              COALESCE(jsonb_array_length(b.ocr -> 'lines'), 0) AS baris_ocr,
              COALESCE(b.foto_urls, CASE WHEN b.foto_url IS NULL THEN NULL ELSE jsonb_build_array(b.foto_url) END) AS foto_urls,
-             to_char(b.dibuat_pada AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS dibuat
+             to_char(b.dibuat_pada AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS dibuat,
+             CASE WHEN b.dibatalkan_pada IS NULL THEN 'aktif' ELSE 'dibatalkan' END AS status,
+             (SELECT alasan FROM pembelian_batal x WHERE x.pembelian_id = b.id) AS alasan_batal
            FROM pembelian b`,
-    cari: ['supplier', 'tanggal'],
+    cari: ['supplier', 'tanggal', 'status'],
     urut: 'id DESC',
   },
   pembelian_item: {
@@ -82,9 +84,9 @@ export const TABLES = {
   supplier: {
     label: 'Supplier',
     from: `SELECT s.id, s.nama,
-             (SELECT count(*) FROM pembelian b WHERE b.supplier_id = s.id) AS jumlah_nota,
-             (SELECT COALESCE(SUM(b.total), 0) FROM pembelian b WHERE b.supplier_id = s.id) AS total_belanja,
-             (SELECT to_char(max(b.tanggal), 'YYYY-MM-DD') FROM pembelian b WHERE b.supplier_id = s.id) AS terakhir
+             (SELECT count(*) FROM pembelian b WHERE b.supplier_id = s.id AND b.dibatalkan_pada IS NULL) AS jumlah_nota,
+             (SELECT COALESCE(SUM(b.total), 0) FROM pembelian b WHERE b.supplier_id = s.id AND b.dibatalkan_pada IS NULL) AS total_belanja,
+             (SELECT to_char(max(b.tanggal), 'YYYY-MM-DD') FROM pembelian b WHERE b.supplier_id = s.id AND b.dibatalkan_pada IS NULL) AS terakhir
            FROM supplier s`,
     cari: ['nama'],
     urut: 'nama ASC',
@@ -194,7 +196,7 @@ export async function setAktif(q, tx, produkId, aktif) {
 // Tabel toko dan versi skema tetap; nomor id mulai lagi dari 1.
 export async function kosongkanData(tx) {
   await tx([
-    [`TRUNCATE pembelian_item, pembelian_revisi, pembelian, stok_mutasi, stok_opname, stok_pindah, stok,
+    [`TRUNCATE pembelian_item, pembelian_revisi, pembelian_batal, pembelian, stok_mutasi, stok_opname, stok_pindah, stok,
               alias_produk, produk, supplier, master_log RESTART IDENTITY CASCADE`, []],
     ["INSERT INTO master_log (aksi, detail) VALUES ('kosongkan_data', '{}'::jsonb)", []],
   ]);

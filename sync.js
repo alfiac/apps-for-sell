@@ -3,7 +3,7 @@
 // data tetap dikirim dan fotonya masuk antrean "foto susulan" (tetap tersimpan di HP sampai terkirim).
 import { fromServerState } from './core.js';
 
-const ENDPOINT = { pembelian: '/api/pembelian', edit: '/api/pembelian-edit', opname: '/api/opname', pindah: '/api/pindah', batas: '/api/batas' };
+const ENDPOINT = { pembelian: '/api/pembelian', edit: '/api/pembelian-edit', opname: '/api/opname', pindah: '/api/pindah', batas: '/api/batas', batal: '/api/pembelian-batal' };
 
 // deps: { getDb, setDb, saveDb, fotoGet, fotoDel, fetch, token, onStatus }
 export async function syncNow(deps) {
@@ -81,7 +81,7 @@ export async function syncNow(deps) {
         for (const id of ids) if (!fotoNanti.includes(id)) await deps.fotoDel(id).catch(() => {});
         deps.saveDb();
         sent++;
-      } else if (r.status === 400 || (r.status === 404 && type === 'edit')) {
+      } else if (r.status === 400 || (r.status === 404 && (type === 'edit' || type === 'batal'))) {
         item.error = await errorText(r); // data ditolak: biarkan di antrean supaya terlihat, lanjut ke item lain
         deps.saveDb();
       } else {

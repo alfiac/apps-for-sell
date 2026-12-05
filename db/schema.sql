@@ -174,3 +174,13 @@ CREATE INDEX IF NOT EXISTS stok_pindah_waktu_idx ON stok_pindah (dibuat_pada DES
 
 -- ---------- v0.10: batas stok minimum per produk per toko ----------
 ALTER TABLE stok ADD COLUMN IF NOT EXISTS min_qty numeric(14,3) CHECK (min_qty IS NULL OR min_qty >= 0);
+
+-- ---------- v0.11: batalkan pembelian (data tetap ada untuk jejak, tidak dihitung) ----------
+ALTER TABLE pembelian ADD COLUMN IF NOT EXISTS dibatalkan_pada timestamptz;
+CREATE TABLE IF NOT EXISTS pembelian_batal (
+  id           bigserial PRIMARY KEY,
+  client_id    text NOT NULL UNIQUE,
+  pembelian_id bigint NOT NULL UNIQUE REFERENCES pembelian(id) ON DELETE CASCADE,
+  alasan       text NOT NULL,
+  dibuat_pada  timestamptz NOT NULL DEFAULT now()
+);

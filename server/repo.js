@@ -90,7 +90,7 @@ export async function savePembelian(q, v) {
 // Isi sebelum dan sesudah dicatat di pembelian_revisi.
 const EDIT_SQL = `
 WITH cur AS (
-  SELECT id, toko_kode FROM pembelian WHERE id = $1
+  SELECT id, toko_kode FROM pembelian WHERE id = $1 AND dibatalkan_pada IS NULL
 ),
 rv AS (
   INSERT INTO pembelian_revisi (client_id, pembelian_id, alasan, sebelum, sesudah)
@@ -253,8 +253,9 @@ export async function getState(q, { limit = 200 } = {}) {
            MAX(s.min_qty) FILTER (WHERE s.toko_kode = 'B') AS min_b,
            -- harga beli untuk nilai stok: terakhir (menurut tanggal nota) dan rata-rata tertimbang semua pembelian
            (SELECT i.harga FROM pembelian_item i JOIN pembelian b ON b.id = i.pembelian_id
-             WHERE i.produk_id = p.id ORDER BY b.tanggal DESC, i.id DESC LIMIT 1) AS harga_terakhir,
-           (SELECT SUM(i.qty * i.harga) / NULLIF(SUM(i.qty), 0) FROM pembelian_item i WHERE i.produk_id = p.id) AS harga_rata
+             WHERE i.produk_id = p.id AND b.dibatalkan_pada IS NULL ORDER BY b.tanggal DESC, i.id DESC LIMIT 1) AS harga_terakhir,
+           (SELECT SUM(i.qty * i.harga) / NULLIF(SUM(i.qty), 0) FROM pembelian_item i JOIN pembelian b ON b.id = i.pembelian_id
+             WHERE i.produk_id = p.id AND b.dibatalkan_pada IS NULL) AS harga_rata
     FROM produk p
     LEFT JOIN stok s ON s.produk_id = p.id
     GROUP BY p.id, p.nama, p.aktif
@@ -267,7 +268,7 @@ export async function getState(q, { limit = 200 } = {}) {
            COALESCE(json_agg(json_build_object(
              'produk_id', i.produk_id, 'nama', i.nama, 'teks_nota', i.teks_nota, 'qty', i.qty, 'harga', i.harga
            ) ORDER BY i.id) FILTER (WHERE i.id IS NOT NULL), '[]') AS items
-    FROM (SELECT * FROM pembelian ORDER BY tanggal DESC, id DESC LIMIT $1) b
+    FROM (SELECT * FROM pembelian WHERE dibatalkan_pada IS NULL ORDER BY tanggal DESC, id DESC LIMIT $1) b
     LEFT JOIN pembelian_item i ON i.pembelian_id = b.id
     GROUP BY b.id, b.client_id, b.tanggal, b.supplier, b.toko_kode, b.total, b.total_nota, b.foto_url, b.foto_urls
     ORDER BY b.tanggal DESC, b.id DESC
@@ -306,7 +307,7 @@ export async function getLaporan(q, { dari, sampai, limit = 5000 } = {}) {
     FROM pembelian b
     LEFT JOIN pembelian_item i ON i.pembelian_id = b.id
     LEFT JOIN produk p ON p.id = i.produk_id
-    WHERE ($1::date IS NULL OR b.tanggal >= $1::date) AND ($2::date IS NULL OR b.tanggal <= $2::date)
+    WHERE b.dibatalkan_pada IS NULL AND ($1::date IS NULL OR b.tanggal >= $1::date) AND ($2::date IS NULL OR b.tanggal <= $2::date)
     GROUP BY b.id
     ORDER BY b.tanggal, b.id
     LIMIT $3
@@ -363,4 +364,53 @@ export async function setBatas(q, v) {
     SELECT (SELECT count(*) FROM prod) AS ada, (SELECT count(*) FROM up) AS diubah`, [v.key, v.minA, v.minB]);
   if (Number(rows[0].ada) === 0) return { notFound: true };
   return { ok: true };
+}
+
+// ---------- Batalkan pembelian ----------
+// Satu statement: catat pembatalan (client_id dan pembelian_id unik), tandai pembelian,
+// kembalikan stok di toko pembelian itu, dan tulis mutasi jenis 'hapus'.
+// Pembelian tetap ada untuk jejak, tetapi tidak lagi dihitung di stok, laporan, dan harga beli.
+const BATAL_SQL = `
+WITH cur AS (
+  SELECT id, toko_kode FROM pembelian WHERE id = $1 AND dibatalkan_pada IS NULL
+),
+bt AS (
+  INSERT INTO pembelian_batal (client_id, pembelian_id, alasan)
+  SELECT $2, cur.id, $3 FROM cur
+  ON CONFLICT DO NOTHING
+  RETURNING pembelian_id
+),
+qty AS (
+  SELECT i.produk_id, SUM(i.qty) AS q
+  FROM pembelian_item i JOIN bt ON bt.pembelian_id = i.pembelian_id
+  GROUP BY i.produk_id
+),
+st AS (
+  INSERT INTO stok (produk_id, toko_kode, qty)
+  SELECT qty.produk_id, cur.toko_kode, -qty.q FROM qty CROSS JOIN cur
+  ON CONFLICT (produk_id, toko_kode) DO UPDATE SET qty = stok.qty + EXCLUDED.qty, diubah_pada = now()
+  RETURNING produk_id
+),
+mut AS (
+  INSERT INTO stok_mutasi (produk_id, toko_kode, delta, jenis, ref_id)
+  SELECT qty.produk_id, cur.toko_kode, -qty.q, 'hapus', cur.id FROM qty CROSS JOIN cur
+  RETURNING id
+),
+upd AS (
+  UPDATE pembelian SET dibatalkan_pada = now() WHERE id IN (SELECT pembelian_id FROM bt)
+  RETURNING id
+)
+SELECT
+  (SELECT count(*) FROM pembelian WHERE id = $1) AS ada,
+  (SELECT count(*) FROM bt) AS dibatalkan,
+  (SELECT count(*) FROM pembelian_batal WHERE pembelian_id = $1) AS sudah_batal
+`;
+
+export async function batalkanPembelian(q, v) {
+  const r = (await q(BATAL_SQL, [v.pembelianId, v.clientId, v.alasan]))[0];
+  if (Number(r.ada) === 0) return { notFound: true };
+  if (Number(r.dibatalkan) === 1) return { id: v.pembelianId, duplikat: false };
+  // sudah dibatalkan sebelumnya (kirim ulang atau dari perangkat lain): anggap selesai
+  if (Number(r.sudah_batal) === 1) return { id: v.pembelianId, duplikat: true };
+  return { notFound: true };
 }

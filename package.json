@@ -1,6 +1,6 @@
 {
   "name": "kulak-app",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "private": true,
   "description": "Input belanja/kulak: foto -> OCR offline -> koreksi -> mapping ke tabel pembelian & stok (toko A/B)",
   "type": "module",

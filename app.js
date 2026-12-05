@@ -5,6 +5,7 @@ import {
   validateRow, rowsFromLines, summarizeRows, parseAngka,
   detectTotal, bestMatch, diffItems, barisTumpangTindih,
   applyPindah, buildPindahPayload, detailProduk, peringatanNota,
+  applyBatal, buildBatalPayload,
   buildBatasPayload, perluKulak, nilaiStok,
 } from './core.js';
 import { fotoPut, fotoGet, fotoDel, prepareImage } from './idb.js';
@@ -753,7 +754,7 @@ function renderData() {
     </tr>`;
   }).join('') || `<tr><td colspan="4" class="muted">${cari ? 'Tidak ada produk yang cocok' : 'Belum ada produk'}</td></tr>`;
 
-  const label = { pembelian: 'Pembelian', edit: 'Edit pembelian', opname: 'Penyesuaian stok', foto: 'Foto susulan', pindah: 'Pindah stok', batas: 'Batas minimum' };
+  const label = { pembelian: 'Pembelian', edit: 'Edit pembelian', opname: 'Penyesuaian stok', foto: 'Foto susulan', pindah: 'Pindah stok', batas: 'Batas minimum', batal: 'Pembatalan' };
   $('antrean').innerHTML = db.outbox.length
     ? db.outbox.map((o) => {
       const t = o.type ?? 'pembelian';
@@ -761,6 +762,8 @@ function renderData() {
         ? 'Foto nota menunggu penyimpanan foto diatur di Vercel'
         : t === 'opname'
         ? `${esc(o.nama)} · Toko ${o.tokoKode} → ${num(o.qtyBaru)}`
+        : t === 'batal'
+        ? `Pembelian #${o.pembelianId} · ${esc(o.alasan)}`
         : t === 'batas'
         ? `${esc(o.nama)} · A ${o.minA ?? '-'} · B ${o.minB ?? '-'}`
         : t === 'pindah'
@@ -779,6 +782,7 @@ function renderData() {
       </div>
       <div class="actions">
         <button class="btn small" data-edit="${r.id}">Edit</button>
+        <button class="btn small btn-batal" data-batal="${r.id}">Batalkan</button>
         ${r.revisi && !r.lokal ? `<button class="btn small" data-revisi="${r.id}">Lihat revisi (${r.revisi})</button>` : ''}
         ${fotoDari(r).length === 1 ? `<button class="btn small" data-foto="${esc(fotoDari(r)[0])}">Lihat foto nota</button>`
           : fotoDari(r).map((u, i) => `<button class="btn small" data-foto="${esc(u)}">Foto ${i + 1}</button>`).join('')}
@@ -908,6 +912,10 @@ $('detail-isi').addEventListener('click', (e) => {
   else openOpname(Number(b.dataset.id));
 });
 $('riwayat').addEventListener('click', (e) => {
+  if (e.target.dataset.batal != null) {
+    bukaBatal(Number(e.target.dataset.batal));
+    return;
+  }
   if (e.target.dataset.edit != null) {
     const rec = findRec(Number(e.target.dataset.edit));
     if (rec) openEditorEdit(rec);
@@ -916,6 +924,45 @@ $('riwayat').addEventListener('click', (e) => {
   } else if (e.target.dataset.foto != null) {
     bukaFoto(e.target.dataset.foto, e.target);
   }
+});
+
+// ---------- batalkan pembelian ----------
+let batalId = null;
+function bukaBatal(id) {
+  const rec = findRec(id);
+  if (!rec) return;
+  batalId = id;
+  $('batal-info').textContent = `${rec.tanggal} · ${rec.supplier || '-'} · Toko ${rec.tokoSimpan} · ${rec.items.length} barang · ${rp(rec.total)}`;
+  $('batal-alasan').value = '';
+  $('batal-msg').textContent = '';
+  $('batal-dlg').showModal();
+  setTimeout(() => $('batal-alasan').focus(), 50);
+}
+$('batal-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const alasan = $('batal-alasan').value.trim();
+  if (!alasan) { $('batal-msg').textContent = 'Tulis alasan pembatalan dulu.'; return; }
+  const rec = findRec(batalId);
+  if (!rec) { $('batal-dlg').close(); return; }
+  const queued = db.outbox.find((o) => (o.type ?? 'pembelian') === 'pembelian' && o.clientId === rec.clientId);
+  if (rec.lokal && !queued) {
+    $('batal-msg').textContent = 'Pembelian ini baru saja terkirim. Tunggu sinkron selesai, lalu batalkan lagi.';
+    runSync();
+    return;
+  }
+  applyBatal(db, rec);
+  if (queued) {
+    // belum sampai server: cukup buang dari antrean beserta fotonya
+    db.outbox = db.outbox.filter((o) => o !== queued && !(o.type === 'foto' && o.clientId === rec.clientId));
+    for (const id of queued.fotoIds ?? (queued.fotoId ? [queued.fotoId] : [])) await fotoDel(id).catch(() => {});
+  } else {
+    db.outbox.push(buildBatalPayload({ clientId: newId(), pembelianId: rec.id, alasan }));
+  }
+  saveDb();
+  $('batal-dlg').close();
+  setStatus('busy', `Pembelian ${rec.tanggal} dibatalkan, stok Toko ${rec.tokoSimpan} dikembalikan.`);
+  runSync();
+  renderData();
 });
 
 // Foto di store private dibuka lewat server dengan token; foto lama (public) langsung dari URL-nya.

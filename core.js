@@ -798,3 +798,28 @@ export function nilaiStok(db, cara = 'terakhir', hargaLokal = () => null) {
   hasil.produk.sort((a, b) => b.nilai - a.nilai);
   return hasil;
 }
+
+// ---------- Batalkan pembelian ----------
+export function buildBatalPayload({ clientId, pembelianId, alasan }) {
+  return { type: 'batal', clientId, pembelianId, alasan: String(alasan ?? '').trim() };
+}
+
+export function validateBatalPayload(body) {
+  if (!body || typeof body !== 'object') return fail('Body harus JSON.');
+  const { clientId } = body;
+  if (typeof clientId !== 'string' || clientId.length < 8 || clientId.length > 100) return fail('clientId tidak valid.');
+  const id = Number(body.pembelianId);
+  if (!Number.isInteger(id) || id <= 0) return fail('pembelianId tidak valid.');
+  const alasan = String(body.alasan ?? '').trim();
+  if (!alasan) return fail('Alasan pembatalan wajib diisi.');
+  return { ok: true, value: { clientId, pembelianId: id, alasan: alasan.slice(0, 500) } };
+}
+
+// Di HP: kembalikan stok dan keluarkan pembelian dari riwayat.
+export function applyBatal(db, rec) {
+  for (const it of rec.items ?? []) {
+    ensureStok(db, it.produkId);
+    db.stok[it.produkId][rec.tokoSimpan] -= Number(it.qty);
+  }
+  db.pembelian = db.pembelian.filter((p) => p !== rec);
+}

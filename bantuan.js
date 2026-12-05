@@ -58,6 +58,7 @@ export const BANTUAN = {
       'Jumlah barang tidak sesuai dengan yang ada di rak? Tekan <b>Sesuaikan</b>, isi jumlah sebenarnya, dan tulis alasannya.',
       'Salah mencatat belanja? Di <b>Riwayat pembelian</b>, tekan <b>Edit</b> dan tulis alasannya.',
       '<b>Lihat revisi</b> menunjukkan apa saja yang pernah diubah.',
+      'Nota salah total (dobel, nota uji)? Tekan <b>Batalkan</b> di riwayat. Stok dikembalikan dan nota ditandai dibatalkan.',
     ],
     tips: [
       'Penjualan belum dicatat di aplikasi ini, jadi angka stok adalah jumlah barang yang masuk.',

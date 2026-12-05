@@ -16,7 +16,7 @@ Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 - [x] Edit pembelian dengan alasan, before/after revisi
 - [x] Offline: simpan di HP, antrean, sinkron otomatis, foto menyusul bila penyimpanan foto bermasalah
 - [x] Peringatan tanggal nota mundur / masa depan, dan produk yang sudah di-opname setelah tanggal nota
-- [ ] Hapus / batalkan pembelian (stok dikembalikan, tercatat di mutasi)
+- [x] Batalkan pembelian dengan alasan (stok dikembalikan, tercatat di mutasi, nota tetap ada sebagai jejak)
 - [ ] Retur ke supplier (barang dikembalikan, stok berkurang)
 - [ ] Status pembayaran nota: lunas / tempo / jatuh tempo, utang per supplier
 - [ ] Biaya tambahan per nota (ongkir, diskon nota) dibagi ke barang
