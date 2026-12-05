@@ -44,7 +44,7 @@ async function fetchImage(url) {
     // foto di Blob private: unduh dengan token Blob dari .env
     const asli = new URL(url, 'http://x').searchParams.get('u');
     const token = process.env.BLOB_READ_WRITE_TOKEN;
-    if (!token) throw new Error('foto private butuh BLOB_READ_WRITE_TOKEN di .env');
+    if (!token) throw new Error('foto private butuh BLOB_READ_WRITE_TOKEN di .env (Storage → store → .env.local)');
     const { get } = await import('@vercel/blob');
     const r = await get(asli, { access: 'private', token });
     if (!r || r.statusCode !== 200) throw new Error('foto tidak ditemukan');

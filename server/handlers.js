@@ -26,6 +26,7 @@ export function makeHandlers(deps) {
       db: 'belum diatur',
       skema: null,
       blob: blobSiap(),
+      ...(deps.blobAuth ? { blobAuth: deps.blobAuth() } : {}),
       token: Boolean(env.APP_TOKEN),
       master: Boolean(env.MASTER_PASSWORD),
     };

@@ -11,10 +11,15 @@ function blobToken() {
   return key ? process.env[key] : '';
 }
 
+// Kredensial Blob: token baca-tulis (cara lama), atau BLOB_STORE_ID + OIDC dari Vercel (cara baru,
+// dipakai saat store dihubungkan lewat Storage). Tanpa token, SDK memakai OIDC + BLOB_STORE_ID otomatis.
+const auth = () => (blobToken() ? { token: blobToken() } : {});
+const caraAuth = () => (blobToken() ? 'token' : process.env.BLOB_STORE_ID ? 'oidc' : null);
+
 // Store bisa Private (disarankan) atau Public. Coba private dulu; bila store public menolak, pakai public.
 let aksesStore = process.env.BLOB_ACCESS === 'public' ? 'public' : null;
 async function putBlob(path, data, opts) {
-  const coba = async (access) => ({ ...(await put(path, data, { ...opts, access, token: blobToken() })), access });
+  const coba = async (access) => ({ ...(await put(path, data, { ...opts, access, ...auth() })), access });
   if (aksesStore) return coba(aksesStore);
   try {
     const r = await coba('private');
@@ -29,7 +34,7 @@ async function putBlob(path, data, opts) {
 }
 
 async function getBlob(url) {
-  const r = await get(url, { access: 'private', token: blobToken() });
+  const r = await get(url, { access: 'private', ...auth() });
   if (!r || r.statusCode !== 200) return null;
   return { stream: r.stream, contentType: r.blob.contentType, size: r.blob.size };
 }
@@ -42,5 +47,6 @@ export const handlers = makeHandlers({
   getBlob,
   ensureSchema: makeEnsureSchema(getQuery),
   schemaHash: SCHEMA_HASH,
-  blobReady: () => Boolean(blobToken()),
+  blobReady: () => Boolean(caraAuth()),
+  blobAuth: caraAuth,
 });
