@@ -1,0 +1,28 @@
+// Semua endpoint /api/<nama> dalam satu fungsi Vercel.
+// Paket Hobby Vercel membatasi 12 fungsi per deploy, jadi endpoint tidak dibuat satu file per fungsi.
+import { json } from './http.js';
+
+export function makeRouter(handlers) {
+  const routes = {
+  'POST foto': handlers.postFoto,
+  'GET foto-lihat': handlers.getFotoLihat,
+  'GET health': handlers.healthHandler,
+  'GET laporan': handlers.getLaporanHandler,
+  'POST master-action': handlers.postMasterAction,
+  'POST master-login': handlers.postMasterLogin,
+  'GET master-table': handlers.getMasterTable,
+  'POST opname': handlers.postOpname,
+  'POST pembelian': handlers.postPembelian,
+  'POST pembelian-edit': handlers.postEdit,
+  'POST pembelian-foto': handlers.postFotoSusulan,
+  'GET revisi': handlers.getRevisiHandler,
+  'GET state': handlers.getStateHandler,
+  };
+  return async function route(request) {
+    const name = new URL(request.url).pathname.replace(/^\/api\//, '').replace(/\/$/, '');
+    const fn = routes[`${request.method} ${name}`];
+    if (fn) return fn(request);
+    const ada = Object.keys(routes).some((k) => k.endsWith(` ${name}`));
+    return json({ error: ada ? 'Metode tidak diizinkan.' : 'Endpoint tidak ditemukan.' }, ada ? 405 : 404);
+  };
+}
