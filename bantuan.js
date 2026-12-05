@@ -7,7 +7,7 @@ export const BANTUAN = {
     judul: 'Cara pakai Kulak Stok',
     intro: 'Aplikasi ini mencatat belanja kulakan Anda dari foto nota, lalu menghitung stok Toko A dan Toko B serta total pengeluaran.',
     langkah: [
-      'Ketuk <b>Foto nota belanja</b>, lalu potret nota.',
+      'Ketuk <b>Foto nota belanja</b>, lalu potret nota atau pilih gambarnya.',
       'Cek tulisan yang terbaca. Betulkan bila ada yang salah.',
       'Pilih simpan ke <b>Toko A</b> atau <b>Toko B</b>, lalu tekan <b>Simpan</b>.',
       'Lihat hasilnya di <b>Stok & riwayat</b> dan <b>Laporan pengeluaran</b>.',
@@ -22,8 +22,8 @@ export const BANTUAN = {
     judul: 'Foto nota belanja',
     intro: 'Di sini Anda memotret nota. Tulisannya dibaca otomatis oleh aplikasi.',
     langkah: [
-      'Ketuk kotak hijau <b>Ambil foto nota</b>.',
-      'Potret nota dengan terang dan lurus. Seluruh nota masuk ke foto.',
+      'Ketuk <b>Ambil foto</b> untuk memotret, atau <b>Pilih gambar</b> bila foto nota sudah ada di HP (galeri, kiriman WhatsApp, screenshot).',
+      'Pastikan nota terang dan lurus, dan seluruh nota masuk ke gambar.',
       'Tunggu sampai tulisan selesai dibaca.',
       'Cek setiap baris: gambar kecil di atas, tulisan di bawahnya. Betulkan bila berbeda.',
       'Tekan <b>Lanjut ke nota</b>.',

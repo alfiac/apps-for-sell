@@ -146,6 +146,21 @@ drop.addEventListener('drop', (e) => {
   $('foto').dispatchEvent(new Event('change'));
 });
 
+// kamera: teruskan ke input utama supaya diproses sama persis
+$('foto-kamera').addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  $('foto').files = dt.files;
+  e.target.value = '';
+  $('foto').dispatchEvent(new Event('change'));
+});
+// label tombol bisa dibuka dengan Enter/Spasi (keyboard)
+document.querySelectorAll('label[for="foto"], label[for="foto-kamera"]').forEach((l) => l.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $(l.htmlFor).click(); }
+}));
+
 $('foto').addEventListener('change', async (e) => {
   const file = e.target.files?.[0];
   if (!file) return;

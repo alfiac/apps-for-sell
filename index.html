@@ -139,20 +139,37 @@
       <h1 class="page-title">Foto nota</h1>
       <p class="page-sub">Potret nota belanja. Teksnya dibaca otomatis, lalu Anda cek per baris.</p>
 
-      <label id="foto-drop" class="dropzone" for="foto">
-        <input type="file" id="foto" accept="image/*" capture="environment" />
-        <span class="dz-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="34" height="34"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
-        </span>
-        <span class="dz-title">Ambil foto nota</span>
-        <span class="dz-sub">Ketuk untuk memotret atau pilih dari galeri</span>
-      </label>
+      <!-- dua input: kamera langsung, atau pilih gambar yang sudah ada (galeri / file / screenshot) -->
+      <input type="file" id="foto-kamera" class="sr-only" accept="image/*" capture="environment" tabindex="-1" />
+      <input type="file" id="foto" class="sr-only" accept="image/*" tabindex="-1" />
+      <div id="foto-drop" class="dropzone">
+        <span class="dz-title">Masukkan nota</span>
+        <span class="dz-sub">Potret langsung, atau pilih gambar yang sudah ada di HP</span>
+        <div class="dz-pilihan">
+          <label for="foto-kamera" class="dz-btn" tabindex="0">
+            <span class="dz-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="30" height="30"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+            </span>
+            <strong>Ambil foto</strong>
+          </label>
+          <label for="foto" class="dz-btn" tabindex="0">
+            <span class="dz-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="M21 16l-5-5-9 9"/></svg>
+            </span>
+            <strong>Pilih gambar</strong>
+          </label>
+        </div>
+        <span class="dz-sub dz-desktop">Di komputer: seret gambar ke kotak ini</span>
+      </div>
 
       <figure id="foto-card" class="foto-card" hidden>
         <img id="foto-preview" alt="Foto nota" />
         <figcaption>
           <span id="ocr-status" class="muted"></span>
-          <label for="foto" class="btn small">Ganti foto</label>
+          <span class="actions">
+            <label for="foto-kamera" class="btn small" tabindex="0">Foto ulang</label>
+            <label for="foto" class="btn small" tabindex="0">Pilih gambar lain</label>
+          </span>
         </figcaption>
       </figure>
 

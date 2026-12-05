@@ -335,3 +335,16 @@ html[data-teks="sangat"] .content, html[data-teks="sangat"] dialog { zoom: 1.32;
 html[data-teks="sangat"] .tiles { grid-template-columns: 1fr; }
 @media (max-width: 360px) { .tiles { grid-template-columns: 1fr; } }
 .bar { flex: 0 0 clamp(30px, 9%, 64px); }
+
+/* dua pilihan: ambil foto / pilih gambar */
+.dz-pilihan { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; max-width: 380px; margin-top: 10px; }
+.dz-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 8px; border-radius: 18px; cursor: pointer;
+  background: var(--card); border: 1px solid var(--border); color: var(--fg); font-size: 15px; box-shadow: var(--shadow);
+}
+.dz-btn:hover, .dz-btn:focus-visible { border-color: var(--brand); outline: none; }
+.dz-btn .dz-icon { width: 56px; height: 56px; margin: 0; border-radius: 18px; }
+.dropzone { cursor: default; }
+.dz-desktop { display: none; font-size: 13px; margin-top: 6px; }
+@media (hover: hover) and (pointer: fine) { .dz-desktop { display: block; } }
+.foto-card figcaption { flex-wrap: wrap; }
