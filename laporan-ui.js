@@ -12,9 +12,11 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 let deps = null;
 let periode = 'bulan-ini';
+let dataTerakhir = { pembelian: [], dari: null, sampai: null }; // untuk unduh CSV
 
 export function initLaporan(d) {
   deps = d;
+  $('lap-csv').addEventListener('click', unduhCsv);
   $('lap-periode').addEventListener('click', (e) => {
     const b = e.target.closest('[data-periode]');
     if (!b) return;
@@ -40,6 +42,7 @@ export async function muatLaporan() {
     data = deps.getDb().pembelian; // offline: data di HP (maksimal 200 nota terbaru)
     sumber = 'hp';
   }
+  dataTerakhir = { pembelian: data, dari, sampai };
   render(rekapPengeluaran(data, dari, sampai), sumber);
 }
 
@@ -98,4 +101,26 @@ export function ringkasBulanIni(db) {
   const { dari, sampai } = rentangPeriode('bulan-ini', today());
   const r = rekapPengeluaran(db.pembelian, dari, sampai);
   return { total: r.total, nota: r.jumlahNota, antrean: db.outbox?.length ?? 0 };
+}
+
+// Unduh CSV: satu baris per barang di periode yang sedang dipilih
+function unduhCsv() {
+  const { pembelian, dari, sampai } = dataTerakhir;
+  const dalam = (t) => (!dari || t >= dari) && (!sampai || t <= sampai);
+  const q = (v) => { const s = String(v ?? ''); return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const baris = [['tanggal', 'supplier', 'toko', 'barang', 'qty', 'harga', 'subtotal'].join(',')];
+  for (const p of pembelian) {
+    const tgl = String(p.tanggal).slice(0, 10);
+    if (!dalam(tgl)) continue;
+    for (const it of p.items ?? []) {
+      baris.push([tgl, p.supplier, p.tokoSimpan ?? p.toko, it.nama, it.qty, it.harga, Number(it.qty) * Number(it.harga)].map(q).join(','));
+    }
+  }
+  const url = URL.createObjectURL(new Blob(['\ufeff' + baris.join('\n')], { type: 'text/csv;charset=utf-8' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: `pengeluaran-${dari ?? 'semua'}-${sampai ?? ''}.csv`.replace(/-\.csv$/, '.csv') });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  $('lap-info').textContent += ` · CSV diunduh (${baris.length - 1} baris)`;
 }

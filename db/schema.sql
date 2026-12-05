@@ -153,3 +153,21 @@ CREATE INDEX IF NOT EXISTS stok_opname_produk_idx      ON stok_opname (produk_id
 -- ---------- v0.8: beberapa foto per nota (nota panjang) ----------
 ALTER TABLE pembelian ADD COLUMN IF NOT EXISTS foto_urls jsonb;
 UPDATE pembelian SET foto_urls = jsonb_build_array(foto_url) WHERE foto_urls IS NULL AND foto_url IS NOT NULL;
+
+-- ---------- v0.9: pindah stok antar toko ----------
+ALTER TABLE stok_mutasi DROP CONSTRAINT IF EXISTS stok_mutasi_jenis_check;
+ALTER TABLE stok_mutasi ADD CONSTRAINT stok_mutasi_jenis_check
+  CHECK (jenis IN ('saldo_awal', 'pembelian', 'edit', 'opname', 'pindah', 'hapus'));
+
+CREATE TABLE IF NOT EXISTS stok_pindah (
+  id          bigserial PRIMARY KEY,
+  client_id   text NOT NULL UNIQUE,
+  produk_id   bigint NOT NULL REFERENCES produk(id) ON DELETE CASCADE,
+  dari_toko   text NOT NULL REFERENCES toko(kode),
+  ke_toko     text NOT NULL REFERENCES toko(kode),
+  qty         numeric(14,3) NOT NULL CHECK (qty > 0),
+  alasan      text NOT NULL DEFAULT '',
+  dibuat_pada timestamptz NOT NULL DEFAULT now(),
+  CHECK (dari_toko <> ke_toko)
+);
+CREATE INDEX IF NOT EXISTS stok_pindah_waktu_idx ON stok_pindah (dibuat_pada DESC);

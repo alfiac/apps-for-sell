@@ -113,6 +113,14 @@ export const TABLES = {
     cari: ['di_nota', 'produk'],
     urut: 'jumlah DESC, di_nota ASC',
   },
+  stok_pindah: {
+    label: 'Pindah stok',
+    from: `SELECT s.id, to_char(s.dibuat_pada AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS waktu,
+             p.nama AS produk, s.dari_toko, s.ke_toko, s.qty, s.alasan
+           FROM stok_pindah s JOIN produk p ON p.id = s.produk_id`,
+    cari: ['produk', 'alasan'],
+    urut: 'id DESC',
+  },
   master_log: {
     label: 'Log master',
     from: `SELECT id, aksi, detail::text AS detail,
@@ -186,7 +194,7 @@ export async function setAktif(q, tx, produkId, aktif) {
 // Tabel toko dan versi skema tetap; nomor id mulai lagi dari 1.
 export async function kosongkanData(tx) {
   await tx([
-    [`TRUNCATE pembelian_item, pembelian_revisi, pembelian, stok_mutasi, stok_opname, stok,
+    [`TRUNCATE pembelian_item, pembelian_revisi, pembelian, stok_mutasi, stok_opname, stok_pindah, stok,
               alias_produk, produk, supplier, master_log RESTART IDENTITY CASCADE`, []],
     ["INSERT INTO master_log (aksi, detail) VALUES ('kosongkan_data', '{}'::jsonb)", []],
   ]);

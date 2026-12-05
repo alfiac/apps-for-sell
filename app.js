@@ -4,6 +4,7 @@ import {
   buildPayload, buildEditPayload, buildOpnamePayload,
   validateRow, rowsFromLines, summarizeRows, parseAngka,
   detectTotal, bestMatch, diffItems, barisTumpangTindih,
+  applyPindah, buildPindahPayload, detailProduk, peringatanNota,
 } from './core.js';
 import { fotoPut, fotoGet, fotoDel, prepareImage } from './idb.js';
 import { syncNow } from './sync.js';
@@ -556,6 +557,9 @@ $('btn-simpan').addEventListener('click', async () => {
   const items = editor.rows.map(rowToItem);
   const input = { tanggal: editor.tanggal || today(), supplier: editor.supplier, tokoSimpan: editor.toko, items };
   const totalNota = s.totalNota;
+  // peringatan: tanggal mundur / masa depan, dan produk yang sudah di-opname setelah tanggal nota
+  const peringatan = peringatanNota({ tanggal: input.tanggal, toko: input.tokoSimpan, items }, db.opname, today());
+  if (peringatan.length && !confirm(`Periksa dulu:\n\n• ${peringatan.join('\n• ')}\n\nTetap simpan?`)) return;
 
   try {
     if (editor.mode === 'baru') {
@@ -657,21 +661,30 @@ $('status-dlg-form').addEventListener('submit', async (e) => {
   if ($('sync-status').dataset.state === 'ok') setTimeout(() => $('status-dlg').close(), 700);
 });
 $('status-sync').addEventListener('click', async () => { await runSync(); isiStatusDlg(); });
+// Bila sinkron diminta saat sinkron lain masih berjalan, jalankan sekali lagi setelahnya,
+// supaya data yang baru disimpan tidak tertahan sampai sinkron berikutnya.
+let syncLagi = false;
 async function runSync() {
-  if (syncing) return;
+  if (syncing) { syncLagi = true; return; }
   syncing = true;
-  setStatus('busy', 'Menyinkronkan…');
-  await syncNow({
-    getDb: () => db,
-    setDb: (next) => { db = { ...next, alias: { ...db.alias, ...(next.alias ?? {}) } }; },
-    saveDb,
-    fotoGet,
-    fotoDel,
-    token: getToken(),
-    extraHeaders: modeHeaders(),
-    onStatus: setStatus,
-  });
-  syncing = false;
+  try {
+    do {
+      syncLagi = false;
+      setStatus('busy', 'Menyinkronkan…');
+      await syncNow({
+        getDb: () => db,
+        setDb: (next) => { db = { ...next, alias: { ...db.alias, ...(next.alias ?? {}) } }; },
+        saveDb,
+        fotoGet,
+        fotoDel,
+        token: getToken(),
+        extraHeaders: modeHeaders(),
+        onStatus: setStatus,
+      });
+    } while (syncLagi);
+  } finally {
+    syncing = false;
+  }
   if (document.querySelector('#tab-data.active')) renderData();
 }
 window.addEventListener('online', runSync);
@@ -698,14 +711,14 @@ function renderData() {
   document.querySelector('#tabel-stok tbody').innerHTML = produk.map((p) => {
     const s = ensureStok(db, p.id);
     return `<tr class="${p.aktif === false ? 'arsip' : ''}">
-      <td>${esc(p.nama)}</td>
+      <td><button class="link-produk" data-detail="${p.id}">${esc(p.nama)}</button></td>
       <td class="num ${s.A < 0 ? 'neg' : ''}">${num(s.A)}</td>
       <td class="num ${s.B < 0 ? 'neg' : ''}">${num(s.B)}</td>
-      <td><button class="btn small" data-opname="${p.id}">Sesuaikan</button></td>
+      <td class="aksi-stok"><button class="btn small" data-pindah="${p.id}">Pindah</button> <button class="btn small" data-opname="${p.id}">Sesuaikan</button></td>
     </tr>`;
   }).join('') || `<tr><td colspan="4" class="muted">${cari ? 'Tidak ada produk yang cocok' : 'Belum ada produk'}</td></tr>`;
 
-  const label = { pembelian: 'Pembelian', edit: 'Edit pembelian', opname: 'Penyesuaian stok', foto: 'Foto susulan' };
+  const label = { pembelian: 'Pembelian', edit: 'Edit pembelian', opname: 'Penyesuaian stok', foto: 'Foto susulan', pindah: 'Pindah stok' };
   $('antrean').innerHTML = db.outbox.length
     ? db.outbox.map((o) => {
       const t = o.type ?? 'pembelian';
@@ -713,7 +726,9 @@ function renderData() {
         ? 'Foto nota menunggu penyimpanan foto diatur di Vercel'
         : t === 'opname'
         ? `${esc(o.nama)} · Toko ${o.tokoKode} → ${num(o.qtyBaru)}`
-        : `${esc(o.tanggal)} · ${esc(o.supplier || '-')} → Toko ${o.tokoSimpan} · ${o.items.length} item${(o.fotoIds?.length || o.fotoId) ? ` · ${o.fotoIds?.length || 1} foto` : ''}${o.ocr ? ' · data OCR' : ''}`;
+        : t === 'pindah'
+        ? `${esc(o.nama)} · ${num(o.qty)} dari Toko ${o.dari} ke Toko ${o.ke}`
+        : `${esc(o.tanggal)} · ${esc(o.supplier || '-')} → Toko ${o.tokoSimpan} · ${o.items?.length ?? 0} item${(o.fotoIds?.length || o.fotoId) ? ` · ${o.fotoIds?.length || 1} foto` : ''}${o.ocr ? ' · data OCR' : ''}`;
       return `<li><span class="chip">${label[t]}</span> ${info}${o.error ? ` <span class="err-text">${esc(o.error)}</span>` : ''}</li>`;
     }).join('')
     : '<li class="muted">Tidak ada. Semua sudah terkirim.</li>';
@@ -739,9 +754,90 @@ function renderData() {
 }
 
 document.querySelector('#tabel-stok tbody').addEventListener('click', (e) => {
-  const id = e.target.dataset.opname;
-  if (id == null) return;
-  openOpname(Number(id));
+  const d = e.target.dataset;
+  if (d.opname != null) openOpname(Number(d.opname));
+  else if (d.pindah != null) openPindah(Number(d.pindah));
+  else if (d.detail != null) openDetail(Number(d.detail));
+});
+
+// ---------- pindah stok antar toko ----------
+let pindahProdukId = null;
+function openPindah(produkId) {
+  pindahProdukId = produkId;
+  $('pindah-nama').textContent = db.produk[produkId].nama;
+  const s = ensureStok(db, produkId);
+  $('pindah-dari').value = s.A >= s.B ? 'A' : 'B';
+  $('pindah-qty').value = '';
+  $('pindah-alasan').value = '';
+  $('pindah-msg').textContent = '';
+  refreshPindah();
+  $('opname-form').hidden = true;
+  $('pindah-form').hidden = false;
+  $('pindah-form').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  $('pindah-qty').focus();
+}
+function refreshPindah() {
+  const dari = $('pindah-dari').value;
+  const ke = dari === 'A' ? 'B' : 'A';
+  const s = ensureStok(db, pindahProdukId);
+  $('pindah-ke').textContent = `Toko ${ke}`;
+  $('pindah-info').textContent = `Stok sekarang: Toko A ${num(s.A)} · Toko B ${num(s.B)}`;
+}
+$('pindah-dari').addEventListener('change', refreshPindah);
+$('btn-pindah-batal').addEventListener('click', () => { $('pindah-form').hidden = true; });
+$('pindah-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const qty = parseAngka($('pindah-qty').value, { desimal: true });
+  const dari = $('pindah-dari').value;
+  const ke = dari === 'A' ? 'B' : 'A';
+  if (!Number.isFinite(qty) || qty <= 0) { $('pindah-msg').textContent = 'Isi jumlah yang dipindah (lebih dari 0).'; return; }
+  const s = ensureStok(db, pindahProdukId);
+  if (qty > s[dari] && !confirm(`Stok tercatat di Toko ${dari} hanya ${num(s[dari])}. Tetap pindahkan ${num(qty)}? Stok Toko ${dari} akan minus.`)) return;
+  try {
+    const p = db.produk[pindahProdukId];
+    applyPindah(db, pindahProdukId, dari, ke, qty);
+    db.outbox.push(buildPindahPayload({ clientId: newId(), nama: p.nama, dari, ke, qty, alasan: $('pindah-alasan').value }));
+    saveDb();
+    $('pindah-form').hidden = true;
+    setStatus('busy', `${num(qty)} ${p.nama} dipindah dari Toko ${dari} ke Toko ${ke}.`);
+    runSync(); // kirim dulu; tampilan diperbarui sesudahnya, supaya error tampilan tidak menahan sinkron
+    renderData();
+  } catch (err) {
+    $('pindah-msg').textContent = err.message;
+  }
+});
+
+// ---------- detail produk ----------
+function openDetail(produkId) {
+  const p = db.produk[produkId];
+  const s = ensureStok(db, produkId);
+  const d = detailProduk(db.pembelian, p);
+  $('detail-judul').textContent = p.nama;
+  $('detail-isi').innerHTML = `
+    <div class="detail-stat">
+      <div><small>Toko A</small><strong>${num(s.A)}</strong></div>
+      <div><small>Toko B</small><strong>${num(s.B)}</strong></div>
+      <div><small>Harga terakhir</small><strong>${d.hargaTerakhir == null ? '—' : rp(d.hargaTerakhir)}</strong></div>
+      <div><small>Harga rata-rata</small><strong>${d.hargaRata == null ? '—' : rp(Math.round(d.hargaRata))}</strong></div>
+    </div>
+    ${d.jumlahBeli ? `<p class="muted small">Dibeli ${d.jumlahBeli}× · total ${num(d.qtyTotal)} · harga ${rp(d.hargaMin)} – ${rp(d.hargaMax)}</p>` : ''}
+    <h3>Riwayat beli</h3>
+    ${d.riwayat.length ? `<div class="table-scroll"><table class="grid-table"><thead><tr><th>Tanggal</th><th>Supplier</th><th>Toko</th><th>Qty</th><th>Harga</th></tr></thead><tbody>
+      ${d.riwayat.map((r) => `<tr><td>${esc(r.tanggal)}</td><td class="long">${esc(r.supplier || '-')}</td><td>${esc(r.toko)}</td><td class="n">${num(r.qty)}</td><td class="n">${rp(r.harga)}</td></tr>`).join('')}
+    </tbody></table></div>` : '<p class="muted">Belum ada pembelian untuk produk ini di HP ini.</p>'}
+    <p class="muted small">Dari 200 pembelian terbaru yang ada di HP. Riwayat lengkap ada di Master data → Item pembelian.</p>
+    <div class="actions">
+      <button class="btn small" data-aksi-detail="pindah" data-id="${produkId}">Pindah stok</button>
+      <button class="btn small" data-aksi-detail="opname" data-id="${produkId}">Sesuaikan stok</button>
+    </div>`;
+  $('produk-dlg').showModal();
+}
+$('detail-isi').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-aksi-detail]');
+  if (!b) return;
+  $('produk-dlg').close();
+  if (b.dataset.aksiDetail === 'pindah') openPindah(Number(b.dataset.id));
+  else openOpname(Number(b.dataset.id));
 });
 $('riwayat').addEventListener('click', (e) => {
   if (e.target.dataset.edit != null) {
@@ -827,6 +923,7 @@ function openOpname(produkId) {
   $('opname-alasan').value = '';
   $('opname-msg').textContent = '';
   refreshOpnameSekarang();
+  $('pindah-form').hidden = true;
   $('opname-form').hidden = false;
   $('opname-form').scrollIntoView({ block: 'nearest' });
   $('opname-baru').focus();
@@ -852,8 +949,8 @@ $('opname-form').addEventListener('submit', (e) => {
     db.outbox.push(buildOpnamePayload({ clientId: newId(), nama: p.nama, tokoKode: toko, qtyBaru, alasan }));
     saveDb();
     $('opname-form').hidden = true;
-    renderData();
     runSync();
+    renderData();
   } catch (err) {
     $('opname-msg').textContent = err.message;
   }

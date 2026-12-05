@@ -1,5 +1,5 @@
-import { validatePayload, validateEditPayload, validateOpnamePayload } from '../core.js';
-import { savePembelian, getState, editPembelian, saveOpname, getRevisi, getLaporan } from './repo.js';
+import { validatePayload, validateEditPayload, validateOpnamePayload, validatePindahPayload } from '../core.js';
+import { savePembelian, getState, editPembelian, saveOpname, getRevisi, getLaporan, savePindah } from './repo.js';
 import { json, checkToken, serverError } from './http.js';
 import { makeMasterToken, verifyMasterToken, checkPassword, listTable, mergeProduk, setAktif, kosongkanData, TABLES } from './master.js';
 
@@ -148,6 +148,23 @@ export function makeHandlers(deps) {
     }
   }
 
+  // POST /api/pindah { clientId, nama, dari, ke, qty, alasan }: pindah stok antar toko
+  async function postPindah(request) {
+    const denied = checkToken(request, env);
+    if (denied) return denied;
+    const body = await request.json().catch(() => undefined);
+    if (body === undefined) return json({ error: 'Body harus JSON.' }, 400);
+    const v = validatePindahPayload(body);
+    if (!v.ok) return json({ error: v.error }, 400);
+    try {
+      const r = await savePindah(await db(), v.value);
+      if (r.notFound) return json({ error: 'Produk belum ada di server.' }, 400);
+      return json(r, r.duplikat ? 200 : 201);
+    } catch (err) {
+      return serverError(err);
+    }
+  }
+
   // POST /api/pembelian-foto { clientId, fotoUrls: [...] } (atau fotoUrl tunggal):
   // pasang foto yang menyusul ke pembelian yang sudah tersimpan
   async function postFotoSusulan(request) {
@@ -268,6 +285,6 @@ export function makeHandlers(deps) {
 
   return {
     getStateHandler, postPembelian, postFoto, postEdit, postOpname, getRevisiHandler, healthHandler,
-    postMasterLogin, getMasterTable, postMasterAction, getLaporanHandler, postFotoSusulan, getFotoLihat,
+    postMasterLogin, getMasterTable, postMasterAction, getLaporanHandler, postFotoSusulan, getFotoLihat, postPindah,
   };
 }

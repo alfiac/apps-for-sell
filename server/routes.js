@@ -22,6 +22,7 @@ export function makeRouter(handlers) {
   'POST pembelian': handlers.postPembelian,
   'POST pembelian-edit': handlers.postEdit,
   'POST pembelian-foto': handlers.postFotoSusulan,
+  'POST pindah': handlers.postPindah,
   'GET revisi': handlers.getRevisiHandler,
   'GET state': handlers.getStateHandler,
   };

@@ -307,3 +307,38 @@ export async function getLaporan(q, { dari, sampai, limit = 5000 } = {}) {
   `, [dari || null, sampai || null, limit]);
   return { pembelian: rows, terpotong: rows.length >= limit };
 }
+
+// ---------- Pindah stok antar toko ----------
+// Satu statement: catat pindah (client_id unik), kurangi toko asal, tambah toko tujuan, tulis 2 baris mutasi.
+const PINDAH_SQL = `
+WITH prod AS (
+  SELECT id FROM produk WHERE key = $2
+),
+pin AS (
+  INSERT INTO stok_pindah (client_id, produk_id, dari_toko, ke_toko, qty, alasan)
+  SELECT $1, prod.id, $3, $4, $5, $6 FROM prod
+  ON CONFLICT (client_id) DO NOTHING
+  RETURNING id, produk_id
+),
+st AS (
+  INSERT INTO stok (produk_id, toko_kode, qty)
+  SELECT pin.produk_id, x.toko, x.d
+  FROM pin CROSS JOIN (VALUES ($3::text, -($5::numeric)), ($4::text, $5::numeric)) AS x(toko, d)
+  ON CONFLICT (produk_id, toko_kode) DO UPDATE SET qty = stok.qty + EXCLUDED.qty, diubah_pada = now()
+  RETURNING produk_id
+),
+mut AS (
+  INSERT INTO stok_mutasi (produk_id, toko_kode, delta, jenis, ref_id)
+  SELECT pin.produk_id, x.toko, x.d, 'pindah', pin.id
+  FROM pin CROSS JOIN (VALUES ($3::text, -($5::numeric)), ($4::text, $5::numeric)) AS x(toko, d)
+  RETURNING id
+)
+SELECT (SELECT count(*) FROM prod) AS ada_produk, (SELECT id FROM pin) AS pindah_id
+`;
+
+export async function savePindah(q, v) {
+  const r = (await q(PINDAH_SQL, [v.clientId, v.key, v.dari, v.ke, v.qty, v.alasan]))[0];
+  if (Number(r.ada_produk) === 0) return { notFound: true };
+  if (r.pindah_id == null) return { duplikat: true };
+  return { id: Number(r.pindah_id), duplikat: false };
+}

@@ -121,7 +121,10 @@
         <button data-periode="tahun-ini">Tahun ini</button>
         <button data-periode="semua">Semua</button>
       </div>
-      <p id="lap-info" class="muted small"></p>
+      <div class="lap-head">
+        <p id="lap-info" class="muted small"></p>
+        <button id="lap-csv" class="btn small">Unduh CSV</button>
+      </div>
       <div class="stat-grid" id="lap-stat"></div>
       <div class="card">
         <div class="card-head"><h2 id="lap-grafik-judul">Belanja per hari</h2></div>
@@ -293,6 +296,30 @@
           <tbody></tbody>
         </table>
       </div>
+
+      <form id="pindah-form" class="card" hidden>
+        <h2>Pindah stok: <span id="pindah-nama"></span></h2>
+        <p id="pindah-info" class="muted small"></p>
+        <div class="form-grid">
+          <label>Dari
+            <select id="pindah-dari"><option value="A">Toko A</option><option value="B">Toko B</option></select>
+          </label>
+          <label>Ke
+            <output id="pindah-ke" class="output-toko"></output>
+          </label>
+          <label>Jumlah dipindah
+            <input id="pindah-qty" inputmode="decimal" required />
+          </label>
+        </div>
+        <label>Catatan (opsional)
+          <input id="pindah-alasan" placeholder="mis. stok Toko B habis" />
+        </label>
+        <p id="pindah-msg" class="muted"></p>
+        <div class="actions">
+          <button type="submit" class="btn primary">Pindahkan</button>
+          <button type="button" id="btn-pindah-batal" class="btn ghost">Batal</button>
+        </div>
+      </form>
 
       <form id="opname-form" class="card" hidden>
         <h2>Sesuaikan stok: <span id="opname-nama"></span></h2>
@@ -484,6 +511,14 @@
     </div>
     <div id="bantuan-isi" class="bantuan-isi"></div>
     <div class="actions" style="margin-top:12px"><button class="btn primary block" data-close>Mengerti</button></div>
+  </dialog>
+
+  <dialog id="produk-dlg" class="sheet" aria-labelledby="detail-judul">
+    <div class="sheet-head">
+      <strong id="detail-judul">Produk</strong>
+      <button class="sheet-close" data-close aria-label="Tutup">✕</button>
+    </div>
+    <div id="detail-isi" class="bantuan-isi"></div>
   </dialog>
 
   <dialog id="status-dlg" class="sheet" aria-label="Status sinkron">

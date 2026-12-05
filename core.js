@@ -666,3 +666,74 @@ export function barisTumpangTindih(sebelum, berikut, maks = 6) {
   }
   return 0;
 }
+
+// ---------- Pindah stok antar toko ----------
+export function buildPindahPayload({ clientId, nama, dari, ke, qty, alasan }) {
+  return { type: 'pindah', clientId, nama: String(nama).trim(), dari, ke, qty, alasan: String(alasan ?? '').trim() };
+}
+
+export function validatePindahPayload(body) {
+  if (!body || typeof body !== 'object') return fail('Body harus JSON.');
+  const { clientId, nama, dari, ke, qty, alasan } = body;
+  if (typeof clientId !== 'string' || clientId.length < 8 || clientId.length > 100) return fail('clientId tidak valid.');
+  const n = String(nama ?? '').trim();
+  if (!n || n.length > 200) return fail('Nama produk tidak valid.');
+  if (!TOKO_KODE.includes(dari) || !TOKO_KODE.includes(ke) || dari === ke) return fail('Pilih toko asal dan tujuan yang berbeda.');
+  const q = Number(qty);
+  if (!Number.isFinite(q) || q <= 0) return fail('Jumlah pindah harus lebih dari 0.');
+  return { ok: true, value: { clientId, nama: n, key: normKey(n), dari, ke, qty: q, alasan: String(alasan ?? '').trim().slice(0, 500) } };
+}
+
+// Terapkan di HP: kurangi toko asal, tambah toko tujuan.
+export function applyPindah(db, produkId, dari, ke, qty) {
+  if (!TOKO_KODE.includes(dari) || !TOKO_KODE.includes(ke) || dari === ke) throw new Error('Pilih toko asal dan tujuan yang berbeda.');
+  if (!Number.isFinite(qty) || qty <= 0) throw new Error('Jumlah pindah harus lebih dari 0.');
+  const row = ensureStok(db, produkId);
+  row[dari] -= qty;
+  row[ke] += qty;
+  return row;
+}
+
+// ---------- Detail produk ----------
+// Riwayat beli satu produk dari daftar pembelian (terbaru dulu), harga terakhir dan rata-rata tertimbang.
+export function detailProduk(pembelian, produk) {
+  const riwayat = [];
+  for (const p of pembelian ?? []) {
+    for (const it of p.items ?? []) {
+      const sama = (it.produkId != null && Number(it.produkId) === Number(produk.id)) || normKey(it.nama) === produk.key;
+      if (sama) riwayat.push({ tanggal: p.tanggal, supplier: p.supplier || '', toko: p.tokoSimpan ?? p.toko, qty: Number(it.qty), harga: Number(it.harga) });
+    }
+  }
+  riwayat.sort((a, b) => (a.tanggal < b.tanggal ? 1 : a.tanggal > b.tanggal ? -1 : 0));
+  const qtyTotal = riwayat.reduce((s, r) => s + r.qty, 0);
+  const nilai = riwayat.reduce((s, r) => s + r.qty * r.harga, 0);
+  return {
+    riwayat,
+    jumlahBeli: riwayat.length,
+    qtyTotal,
+    hargaTerakhir: riwayat[0]?.harga ?? null,
+    hargaRata: qtyTotal ? nilai / qtyTotal : null,
+    hargaMin: riwayat.length ? Math.min(...riwayat.map((r) => r.harga)) : null,
+    hargaMax: riwayat.length ? Math.max(...riwayat.map((r) => r.harga)) : null,
+  };
+}
+
+// ---------- Peringatan saat menyimpan nota ----------
+// tanggal nota mundur/masa depan, dan produk yang sudah di-opname di toko yang sama pada/sesudah tanggal nota.
+// opname: [{ nama, tokoKode, waktu: 'YYYY-MM-DD HH:MM' | 'baru saja' }]
+export function peringatanNota({ tanggal, toko, items }, opname, hariIni, batasHari = 7) {
+  const out = [];
+  if (tanggal > hariIni) out.push(`Tanggal nota ${tanggal} ada di masa depan.`);
+  const selisih = Math.round((Date.parse(`${hariIni}T00:00:00Z`) - Date.parse(`${tanggal}T00:00:00Z`)) / 86400000);
+  if (selisih > batasHari) out.push(`Tanggal nota ${tanggal} sudah ${selisih} hari yang lalu.`);
+  const keys = new Set(items.map((it) => normKey(it.nama)));
+  const kena = new Map();
+  for (const o of opname ?? []) {
+    const tgl = o.waktu === 'baru saja' ? hariIni : String(o.waktu ?? '').slice(0, 10);
+    if (o.tokoKode === toko && keys.has(normKey(o.nama)) && tgl >= tanggal) kena.set(normKey(o.nama), { nama: o.nama, tgl });
+  }
+  for (const k of kena.values()) {
+    out.push(`Stok ${k.nama} di Toko ${toko} sudah dihitung ulang (opname) tanggal ${k.tgl}. Barang dari nota ini mungkin sudah termasuk, sehingga stok bisa dobel.`);
+  }
+  return out;
+}

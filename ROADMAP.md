@@ -1,0 +1,61 @@
+# Checklist fitur Kulak Stok
+
+Fokus: **pembelian (kulakan)**, **stok Toko A / Toko B**, dan **monitor aset**. Diperbarui 5 Desember 2026.
+
+Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
+
+## 1. Pembelian / kulakan
+
+- [x] Foto nota (kamera) atau pilih gambar (galeri, WhatsApp, screenshot)
+- [x] Nota panjang: sampai 5 foto per nota, baris tumpang tindih dilewati otomatis
+- [x] OCR di HP + koreksi teks per baris dengan potongan gambar
+- [x] Parser format nota: satu baris, dua baris, satuan (KG, PCS, PAK), tanda @, Rp, subtotal
+- [x] Cek qty × harga = subtotal, saran harga, total nota terisi otomatis dan dibandingkan
+- [x] Tabel nota editable, saran produk mirip, kamus alias (nama di nota → produk)
+- [x] Supplier sebagai data sendiri + saran nama
+- [x] Edit pembelian dengan alasan, before/after revisi
+- [x] Offline: simpan di HP, antrean, sinkron otomatis, foto menyusul bila penyimpanan foto bermasalah
+- [x] Peringatan tanggal nota mundur / masa depan, dan produk yang sudah di-opname setelah tanggal nota
+- [ ] Hapus / batalkan pembelian (stok dikembalikan, tercatat di mutasi)
+- [ ] Retur ke supplier (barang dikembalikan, stok berkurang)
+- [ ] Status pembayaran nota: lunas / tempo / jatuh tempo, utang per supplier
+- [ ] Biaya tambahan per nota (ongkir, diskon nota) dibagi ke barang
+
+## 2. Stok Toko A / Toko B
+
+- [x] Stok per toko, buku mutasi (setiap perubahan tercatat dan selalu cocok dengan stok)
+- [x] Stock opname dengan alasan
+- [x] Gabung produk duplikat, arsip produk
+- [x] Pindah stok Toko A ↔ Toko B
+- [x] Detail produk: riwayat beli, harga terakhir, harga rata-rata
+- [ ] Batas stok minimum per produk + daftar "perlu kulak"
+- [ ] Barang keluar / penjualan (stok berkurang karena terjual)
+- [ ] Barang rusak / hilang (pengurangan dengan alasan, terpisah dari opname)
+- [ ] Satuan dan isi per kemasan (1 dus = 40 bks) dengan konversi otomatis
+- [ ] Kartu stok per produk (mutasi berurutan dengan saldo berjalan)
+- [ ] Stok per tanggal (memakai tanggal efektif di buku mutasi)
+
+## 3. Monitor aset dan laporan
+
+- [x] Laporan pengeluaran: per periode, toko, supplier, barang terbesar, perubahan harga beli
+- [x] Master data berpassword: semua tabel, cari, halaman, CSV
+- [x] Unduh CSV laporan pengeluaran
+- [ ] Nilai stok (aset) per toko: qty × harga beli terakhir / rata-rata
+- [ ] Peringatan kenaikan harga beli di atas batas tertentu
+- [ ] Ringkasan bulanan otomatis (PDF/WhatsApp)
+- [ ] Aset non-stok (rak, kulkas, timbangan): daftar, nilai, penyusutan sederhana
+
+## 4. Aplikasi dan pengguna
+
+- [x] PWA: pasang di HP, offline, tema, ukuran teks, tombol menu bisa digeser
+- [x] Beranda, bantuan per halaman, contoh nota
+- [x] Mode simulasi dengan database terpisah + kosongkan data simulasi
+- [x] Dataset OCR + skrip ekspor untuk melatih OCR
+- [ ] Login per orang (karyawan Toko A hanya melihat Toko A) dan jejak siapa mengubah apa
+- [ ] Notifikasi (stok menipis, nota tempo jatuh tempo)
+
+## 5. Nanti (setelah fitur di atas matang)
+
+- [ ] Pindah ke framework (Vite + Preact/React, TypeScript); logika inti, SQL, dan test dipakai ulang
+- [ ] Pisahkan menjadi aplikasi sendiri bila modul aset/penjualan tumbuh besar
+- [ ] Database simulasi untuk link preview Vercel (Preview memakai branch Neon)
