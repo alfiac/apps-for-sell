@@ -1,5 +1,5 @@
-import { validatePayload, validateEditPayload, validateOpnamePayload, validatePindahPayload, validateKeluarPayload, validateBatasPayload, validateBatalPayload } from '../core.js';
-import { savePembelian, getState, editPembelian, saveOpname, getRevisi, getLaporan, savePindah, saveKeluar, setBatas, batalkanPembelian } from './repo.js';
+import { normKey, validatePayload, validateEditPayload, validateOpnamePayload, validatePindahPayload, validateKeluarPayload, validateBatasPayload, validateBatalPayload } from '../core.js';
+import { savePembelian, getState, editPembelian, saveOpname, getRevisi, getLaporan, savePindah, saveKeluar, getKartuStok, setBatas, batalkanPembelian } from './repo.js';
 import { json, checkToken, serverError } from './http.js';
 import { makeMasterToken, verifyMasterToken, checkPassword, listTable, mergeProduk, setAktif, kosongkanData, TABLES } from './master.js';
 
@@ -182,6 +182,21 @@ export function makeHandlers(deps) {
     }
   }
 
+  // GET /api/kartu-stok?nama=...: mutasi satu produk
+  async function getKartuStokHandler(request) {
+    const denied = checkToken(request, env);
+    if (denied) return denied;
+    const nama = String(new URL(request.url).searchParams.get('nama') ?? '').trim();
+    if (!nama) return json({ error: 'Nama produk wajib diisi.' }, 400);
+    try {
+      const r = await getKartuStok(await db(), { key: normKey(nama) });
+      if (r.notFound) return json({ error: 'Produk belum ada di server.' }, 404);
+      return json(r);
+    } catch (err) {
+      return serverError(err);
+    }
+  }
+
   // POST /api/batas { clientId, nama, minA, minB }: batas stok minimum per toko (null = tanpa batas)
   async function postBatas(request) {
     const denied = checkToken(request, env);
@@ -336,6 +351,6 @@ export function makeHandlers(deps) {
 
   return {
     getStateHandler, postPembelian, postFoto, postEdit, postOpname, getRevisiHandler, healthHandler,
-    postMasterLogin, getMasterTable, postMasterAction, getLaporanHandler, postFotoSusulan, getFotoLihat, postPindah, postKeluar, postBatas, postBatal,
+    postMasterLogin, getMasterTable, postMasterAction, getLaporanHandler, postFotoSusulan, getFotoLihat, postPindah, postKeluar, getKartuStokHandler, postBatas, postBatal,
   };
 }

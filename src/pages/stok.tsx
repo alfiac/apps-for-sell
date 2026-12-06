@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Chip, Seg } from '@/components/ui/seg';
 import { ConfirmDialog } from '@/components/confirm-dialog';
-import { DetailProdukDialog, KeluarDialog, OpnameDialog, PindahDialog } from '@/components/stok-dialogs';
+import { DetailProdukDialog, KartuStokDialog, KeluarDialog, OpnameDialog, PindahDialog } from '@/components/stok-dialogs';
 import { RevisiPanel } from '@/components/revisi';
 import { TombolFoto } from '@/components/foto-nota';
 import { normKey } from '@/legacy/core.js';
@@ -47,6 +47,7 @@ export default function Stok() {
   const [detail, setDetail] = useState<number | null>(null);
   const [pindah, setPindah] = useState<number | null>(null);
   const [keluar, setKeluar] = useState<number | null>(null);
+  const [kartu, setKartu] = useState<number | null>(null);
   const [opname, setOpname] = useState<number | null>(null);
   const [batal, setBatal] = useState<Pembelian | null>(null);
   const [revisi, setRevisi] = useState<number | null>(null);
@@ -162,9 +163,10 @@ export default function Stok() {
         </ul>
       </Card>
 
-      <DetailProdukDialog produkId={detail} tutup={() => setDetail(null)} onPindah={setPindah} onOpname={setOpname} onKeluar={setKeluar} />
+      <DetailProdukDialog produkId={detail} tutup={() => setDetail(null)} onPindah={setPindah} onOpname={setOpname} onKeluar={setKeluar} onKartu={setKartu} />
       <PindahDialog produkId={pindah} tutup={() => setPindah(null)} />
       <KeluarDialog produkId={keluar} tutup={() => setKeluar(null)} />
+      <KartuStokDialog produkId={kartu} tutup={() => setKartu(null)} />
       <OpnameDialog produkId={opname} tutup={() => setOpname(null)} />
       <ConfirmDialog
         open={Boolean(batal)}

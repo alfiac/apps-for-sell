@@ -447,3 +447,33 @@ export async function saveKeluar(q, v) {
   if (r.keluar_id == null) return { duplikat: true };
   return { id: Number(r.keluar_id), duplikat: false };
 }
+
+// ---------- Kartu stok ----------
+// Semua mutasi satu produk, urut waktu, dengan keterangan sumbernya. Saldo berjalan dihitung di core.js (kartuStok).
+export async function getKartuStok(q, { key, limit = 2000 }) {
+  const prod = (await q('SELECT id, nama FROM produk WHERE key = $1', [key]))[0];
+  if (!prod) return { notFound: true };
+  const rows = await q(`
+    SELECT m.id, to_char(m.dibuat_pada AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS waktu,
+           m.toko_kode AS toko, m.delta::float AS delta, m.jenis, m.ref_id,
+           CASE m.jenis
+             WHEN 'saldo_awal' THEN 'Saldo awal'
+             WHEN 'pembelian' THEN 'Nota ' || to_char(b.tanggal, 'YYYY-MM-DD') || COALESCE(' · ' || NULLIF(b.supplier, ''), '')
+             WHEN 'edit' THEN 'Edit nota ' || to_char(b.tanggal, 'YYYY-MM-DD') || COALESCE(' · ' || NULLIF(b.supplier, ''), '')
+             WHEN 'hapus' THEN 'Nota dibatalkan ' || to_char(b.tanggal, 'YYYY-MM-DD') || COALESCE(' · ' || NULLIF(b.supplier, ''), '')
+             WHEN 'opname' THEN 'Penyesuaian: ' || COALESCE(o.alasan, '')
+             WHEN 'pindah' THEN 'Pindah ' || COALESCE(pn.dari_toko || ' → ' || pn.ke_toko, '') || COALESCE(' · ' || NULLIF(pn.alasan, ''), '')
+             WHEN 'keluar' THEN initcap(COALESCE(k.sebab, 'keluar')) || COALESCE(' · ' || NULLIF(k.alasan, ''), '')
+             ELSE m.jenis
+           END AS ket
+    FROM stok_mutasi m
+    LEFT JOIN pembelian b ON b.id = m.ref_id AND m.jenis IN ('pembelian', 'edit', 'hapus')
+    LEFT JOIN stok_opname o ON o.id = m.ref_id AND m.jenis = 'opname'
+    LEFT JOIN stok_pindah pn ON pn.id = m.ref_id AND m.jenis = 'pindah'
+    LEFT JOIN stok_keluar k ON k.id = m.ref_id AND m.jenis = 'keluar'
+    WHERE m.produk_id = $1
+    ORDER BY m.dibuat_pada, m.id
+    LIMIT $2
+  `, [prod.id, limit]);
+  return { produk: { id: Number(prod.id), nama: prod.nama }, mutasi: rows, terpotong: rows.length >= limit };
+}

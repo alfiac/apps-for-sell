@@ -32,7 +32,7 @@ Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 - [ ] Barang keluar / penjualan (stok berkurang karena terjual)
 - [x] Barang rusak / hilang (pengurangan dengan sebab, terpisah dari opname; dari detail produk)
 - [ ] Satuan dan isi per kemasan (1 dus = 40 bks) dengan konversi otomatis
-- [ ] Kartu stok per produk (mutasi berurutan dengan saldo berjalan)
+- [x] Kartu stok per produk (mutasi berurutan dengan saldo berjalan A dan B; dari detail produk, perlu online)
 - [ ] Stok per tanggal (memakai tanggal efektif di buku mutasi)
 
 ## 3. Monitor aset dan laporan

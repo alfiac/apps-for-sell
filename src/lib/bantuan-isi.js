@@ -53,7 +53,7 @@ export const BANTUAN = {
     langkah: [
       'Cari barang di kotak <b>Cari produk</b>.',
       'Jumlah barang tidak sesuai dengan yang ada di rak? Tekan <b>Sesuaikan</b>, isi jumlah sebenarnya, dan tulis alasannya.',
-      'Barang rusak atau hilang? Buka detail produk (ketuk namanya), tekan <b>Rusak / hilang</b>, pilih toko dan sebabnya. Stok berkurang dan tercatat di buku mutasi, terpisah dari penyesuaian.',
+      'Barang rusak atau hilang? Buka detail produk (ketuk namanya), tekan <b>Rusak / hilang</b>, pilih toko dan sebabnya. Mau lihat semua perubahan stok satu barang? Tekan <b>Kartu stok</b> di detail produk (perlu internet).',
       'Salah mencatat belanja? Di <b>Riwayat pembelian</b>, tekan <b>Edit</b> dan tulis alasannya.',
       '<b>Lihat revisi</b> menunjukkan apa saja yang pernah diubah.',
       'Nota salah total (dobel, nota uji)? Tekan <b>Batalkan</b> di riwayat. Stok dikembalikan dan nota ditandai dibatalkan.',

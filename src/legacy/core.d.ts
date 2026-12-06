@@ -38,6 +38,7 @@ export declare function buildPindahPayload(...args: any[]): any;
 export declare function validatePindahPayload(...args: any[]): any;
 export declare function applyPindah(...args: any[]): any;
 export declare function detailProduk(...args: any[]): any;
+export declare function kartuStok(...args: any[]): any;
 export declare const SEBAB_KELUAR: string[];
 export declare function buildKeluarPayload(...args: any[]): any;
 export declare function validateKeluarPayload(...args: any[]): any;

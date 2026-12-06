@@ -721,6 +721,17 @@ export function applyPindah(db, produkId, dari, ke, qty) {
   return row;
 }
 
+// ---------- Kartu stok ----------
+// Tambahkan saldo berjalan per toko dan total ke mutasi yang sudah urut waktu.
+export function kartuStok(mutasi) {
+  const saldo = { A: 0, B: 0 };
+  return (mutasi ?? []).map((m) => {
+    const d = Number(m.delta);
+    if (TOKO_KODE.includes(m.toko)) saldo[m.toko] += d;
+    return { ...m, delta: d, saldoA: saldo.A, saldoB: saldo.B, saldo: saldo.A + saldo.B };
+  });
+}
+
 // ---------- Barang rusak / hilang ----------
 export const SEBAB_KELUAR = ['rusak', 'hilang', 'lainnya'];
 

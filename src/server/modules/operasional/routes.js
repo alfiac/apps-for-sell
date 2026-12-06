@@ -10,5 +10,6 @@ export const rute = [
   { method: 'POST', path: 'opname', handle: (r, h) => h.postOpname(r) },
   { method: 'POST', path: 'pindah', handle: (r, h) => h.postPindah(r) },
   { method: 'POST', path: 'keluar', handle: (r, h) => h.postKeluar(r) },
+  { method: 'GET', path: 'kartu-stok', handle: (r, h) => h.getKartuStokHandler(r) },
   { method: 'POST', path: 'batas', handle: (r, h) => h.postBatas(r) },
 ];

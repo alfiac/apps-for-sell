@@ -1,14 +1,17 @@
 // Dialog stok yang dipakai di beberapa halaman (Stok, Pindah, Opname, Beranda): pindah, sesuaikan, detail produk.
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { FormDialog } from '@/components/form-dialog';
+import { Dialog } from '@/components/ui/dialog';
 import { DataTable } from '@/components/ui/data-table';
 import { Field, Input } from '@/components/ui/input';
 import { Seg } from '@/components/ui/seg';
 import { Button } from '@/components/ui/button';
-import { detailProduk, parseAngka } from '@/legacy/core.js';
+import { detailProduk, kartuStok, parseAngka } from '@/legacy/core.js';
+import { api, getMode } from '@/lib/api';
 import { stokDari, useKulak, type Sebab, type Toko } from '@/lib/store';
-import { angka, rupiah } from '@/lib/utils';
+import { angka, cn, rupiah } from '@/lib/utils';
 
 type Buka = { produkId: number | null; tutup: () => void };
 
@@ -77,6 +80,47 @@ export function KeluarDialog({ produkId, tutup }: Buka) {
   );
 }
 
+type MutasiKartu = { id: number; waktu: string; toko: string; delta: number; jenis: string; ket: string };
+
+// Kartu stok: semua mutasi satu produk dengan saldo berjalan. Data dari server, jadi perlu online.
+export function KartuStokDialog({ produkId, tutup }: Buka) {
+  const db = useKulak((s) => s.db);
+  const p = produkId != null ? db.produk[produkId] : null;
+  const q = useQuery({
+    queryKey: ['kartu-stok', getMode(), p?.nama],
+    enabled: produkId != null && Boolean(p),
+    queryFn: async () => (await api<{ mutasi: MutasiKartu[]; terpotong: boolean }>(`operasional/kartu-stok?nama=${encodeURIComponent(p!.nama)}`)),
+  });
+  const baris = q.data ? (kartuStok(q.data.mutasi) as (MutasiKartu & { saldoA: number; saldoB: number; saldo: number })[]) : [];
+  return (
+    <Dialog open={produkId != null} onOpenChange={(v) => !v && tutup()} title={`Kartu stok: ${p?.nama ?? ''}`} description="Setiap perubahan stok, urut waktu, dengan saldo sesudahnya." sheet>
+      {q.isPending ? <p className="text-sm text-[var(--muted)]">Memuat…</p> : null}
+      {q.isError ? <p role="alert" className="text-sm text-[var(--danger)]">{(q.error as Error).message === 'Failed to fetch' ? 'Kartu stok perlu internet.' : (q.error as Error).message} Produk yang baru dibuat di HP muncul setelah tersinkron.</p> : null}
+      {q.data && !baris.length ? <p className="text-sm text-[var(--muted)]">Belum ada mutasi.</p> : null}
+      {baris.length ? (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-xs text-[var(--muted)]"><th className="py-1 pr-2">Waktu</th><th className="pr-2">Keterangan</th><th className="pr-2">Toko</th><th className="pr-2 text-right">Ubah</th><th className="pr-2 text-right">Saldo A</th><th className="text-right">Saldo B</th></tr></thead>
+            <tbody>
+              {[...baris].reverse().map((m) => (
+                <tr key={m.id} className="border-t border-[var(--border)] align-top">
+                  <td className="py-1 pr-2 whitespace-nowrap text-xs text-[var(--muted)]">{m.waktu}</td>
+                  <td className="pr-2">{m.ket}</td>
+                  <td className="pr-2">{m.toko}</td>
+                  <td className={cn('pr-2 text-right tabular-nums', m.delta < 0 ? 'text-[var(--danger)]' : 'text-[var(--ok)]')}>{m.delta > 0 ? '+' : ''}{angka(m.delta)}</td>
+                  <td className="pr-2 text-right tabular-nums">{angka(m.saldoA)}</td>
+                  <td className="text-right tabular-nums">{angka(m.saldoB)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {q.data?.terpotong ? <p className="mt-2 text-xs text-[var(--muted)]">Menampilkan 2.000 mutasi pertama. Riwayat lengkap ada di Master data → Mutasi stok.</p> : null}
+        </div>
+      ) : null}
+    </Dialog>
+  );
+}
+
 export function OpnameDialog({ produkId, tutup }: Buka) {
   const db = useKulak((s) => s.db);
   const opname = useKulak((s) => s.opname);
@@ -108,7 +152,7 @@ export function OpnameDialog({ produkId, tutup }: Buka) {
   );
 }
 
-export function DetailProdukDialog({ produkId, tutup, onPindah, onOpname, onKeluar }: Buka & { onPindah: (id: number) => void; onOpname: (id: number) => void; onKeluar: (id: number) => void }) {
+export function DetailProdukDialog({ produkId, tutup, onPindah, onOpname, onKeluar, onKartu }: Buka & { onPindah: (id: number) => void; onOpname: (id: number) => void; onKeluar: (id: number) => void; onKartu: (id: number) => void }) {
   const db = useKulak((s) => s.db);
   const setBatas = useKulak((s) => s.setBatas);
   const p = produkId != null ? db.produk[produkId] : null;
@@ -158,6 +202,7 @@ export function DetailProdukDialog({ produkId, tutup, onPindah, onOpname, onKelu
         <Button type="button" size="sm" variant="outline" onClick={() => { const id = produkId!; tutup(); onPindah(id); }}>Pindah stok</Button>
         <Button type="button" size="sm" variant="outline" onClick={() => { const id = produkId!; tutup(); onOpname(id); }}>Sesuaikan stok</Button>
         <Button type="button" size="sm" variant="outline" onClick={() => { const id = produkId!; tutup(); onKeluar(id); }}>Rusak / hilang</Button>
+        <Button type="button" size="sm" variant="outline" onClick={() => { const id = produkId!; tutup(); onKartu(id); }}>Kartu stok</Button>
       </div>
     </FormDialog>
   );
