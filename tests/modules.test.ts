@@ -1,13 +1,11 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { migrate } from '../src/legacy/server/migrate.js';
 import { makeHandlers } from '../src/legacy/server/handlers.js';
 import { TABLES } from '../src/legacy/server/master.js';
-import { buatRouter, MODUL } from '../src/server/router';
-import type { Handlers } from '../src/server/http';
+import { buatRouter, buatRouterMode, MODUL } from '../src/server/router.js';
+type Handlers = Record<string, (r: Request) => Promise<Response>>;
 
 async function siapkan() {
   const pg = new PGlite();
@@ -15,7 +13,7 @@ async function siapkan() {
   const tx = (stmts: [string, unknown[]?][]) => pg.transaction(async (t) => { for (const [s, p] of stmts) await t.query(s, p ?? []); });
   await migrate(q);
   const h = makeHandlers({ getQuery: () => q, getTx: () => tx, putBlob: async () => ({}), env: { MASTER_PASSWORD: 'kunci-uji-123' }, loginDelayMs: 0 }) as Handlers;
-  return buatRouter(h);
+  return Object.assign(buatRouter(h), { h });
 }
 const req = (path: string, init: RequestInit = {}) => new Request(`https://x/api/${path}`, init);
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
@@ -56,10 +54,18 @@ test('router: 404 dan 405', async () => {
   assert.equal((await route(req('system/health'))).status, 200);
 });
 
-test('Vercel Hobby: hanya satu route.ts di app/api', () => {
-  const cari = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
-    const p = join(dir, n);
-    return statSync(p).isDirectory() ? cari(p) : n === 'route.ts' ? [p] : [];
-  });
-  assert.equal(cari('src/app').length, 1);
+test('Vercel: /api?__path=<path> (hasil rewrite vercel.json) sama dengan /api/<path>', async () => {
+  const route = await siapkan();
+  assert.equal((await route(new Request('https://x/api?__path=system/health'))).status, 200);
+  assert.equal((await route(new Request('https://x/api?__path=operasional/state'))).status, 200);
+  assert.equal((await route(new Request('https://x/api?__path=state'))).status, 200, 'path lama lewat rewrite');
+  assert.equal((await route(new Request('https://x/api?__path=revisi&pembelianId=1'))).status, 200, 'query asli ikut');
+});
+
+test('mode simulasi tanpa database simulasi: 503, health tetap jalan', async () => {
+  const route = await siapkan();
+  const r = buatRouterMode({ utama: route.h, simulasi: null });
+  const sim = { headers: { 'x-kulak-mode': 'simulasi' } };
+  assert.equal((await r(new Request('https://x/api/operasional/state', sim))).status, 503);
+  assert.equal((await r(new Request('https://x/api/system/health', sim))).status, 200);
 });

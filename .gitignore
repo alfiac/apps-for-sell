@@ -13,3 +13,5 @@ next-env.d.ts
 out/
 AGENTS.md
 *.tsbuildinfo
+dist/
+dev-dist/

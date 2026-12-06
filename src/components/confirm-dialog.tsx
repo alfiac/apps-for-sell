@@ -1,4 +1,3 @@
-'use client';
 
 import { useState } from 'react';
 import { FormDialog } from '@/components/form-dialog';
@@ -7,10 +6,10 @@ import { Field, Input } from '@/components/ui/input';
 // Satu dialog konfirmasi untuk aksi berisiko (batal pembelian, kosongkan data, arsip, ...).
 // ketik: kata yang wajib diketik dulu (mis. "HAPUS SEMUA"). alasan: minta alasan wajib.
 export function ConfirmDialog({
-  open, onOpenChange, title, description, confirmLabel = 'Ya, lanjutkan', ketik, alasan, onConfirm,
+  open, onOpenChange, title, description, confirmLabel = 'Ya, lanjutkan', ketik, alasan, onConfirm, children,
 }: {
   open: boolean; onOpenChange: (v: boolean) => void; title: string; description?: string; confirmLabel?: string;
-  ketik?: string; alasan?: boolean; onConfirm: (alasan: string) => Promise<void> | void;
+  ketik?: string; alasan?: boolean; onConfirm: (alasan: string) => Promise<void> | void; children?: React.ReactNode;
 }) {
   const [teks, setTeks] = useState('');
   return (
@@ -29,6 +28,7 @@ export function ConfirmDialog({
         setTeks('');
       }}
     >
+      {children}
       {alasan ? <Field label="Alasan"><Input name="alasan" required minLength={3} autoFocus /></Field> : null}
       {ketik ? <Field label={`Ketik ${ketik}`}><Input value={teks} onChange={(e) => setTeks(e.target.value)} /></Field> : null}
     </FormDialog>

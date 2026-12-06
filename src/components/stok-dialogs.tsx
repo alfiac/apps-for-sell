@@ -1,0 +1,130 @@
+// Dialog stok yang dipakai di beberapa halaman (Stok, Pindah, Opname, Beranda): pindah, sesuaikan, detail produk.
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { FormDialog } from '@/components/form-dialog';
+import { DataTable } from '@/components/ui/data-table';
+import { Field, Input } from '@/components/ui/input';
+import { Seg } from '@/components/ui/seg';
+import { Button } from '@/components/ui/button';
+import { detailProduk, parseAngka } from '@/legacy/core.js';
+import { stokDari, useKulak, type Toko } from '@/lib/store';
+import { angka, rupiah } from '@/lib/utils';
+
+type Buka = { produkId: number | null; tutup: () => void };
+
+export function PindahDialog({ produkId, tutup }: Buka) {
+  const db = useKulak((s) => s.db);
+  const pindah = useKulak((s) => s.pindah);
+  const s = produkId != null ? stokDari(db, produkId) : { A: 0, B: 0 };
+  const [dari, setDari] = useState<Toko | null>(null);
+  const asal: Toko = dari ?? (s.A >= s.B ? 'A' : 'B');
+  const ke: Toko = asal === 'A' ? 'B' : 'A';
+  const p = produkId != null ? db.produk[produkId] : null;
+  return (
+    <FormDialog
+      open={produkId != null}
+      onOpenChange={(v) => { if (!v) { setDari(null); tutup(); } }}
+      title={`Pindah stok: ${p?.nama ?? ''}`}
+      description={`Stok sekarang: Toko A ${angka(s.A)} · Toko B ${angka(s.B)}`}
+      submitLabel="Pindahkan"
+      onSubmit={(fd) => {
+        const qty = parseAngka(String(fd.get('qty') ?? ''), { desimal: true });
+        if (!Number.isFinite(qty) || qty <= 0) throw new Error('Isi jumlah yang dipindah (lebih dari 0).');
+        if (qty > s[asal] && !confirm(`Stok tercatat di Toko ${asal} hanya ${angka(s[asal])}. Tetap pindahkan ${angka(qty)}? Stok Toko ${asal} akan minus.`)) throw new Error('Dibatalkan.');
+        pindah(produkId!, asal, qty, String(fd.get('alasan') ?? ''));
+        toast.success(`${angka(qty)} ${p?.nama} dipindah dari Toko ${asal} ke Toko ${ke}.`);
+        setDari(null);
+      }}
+    >
+      <Field label="Dari"><Seg label="Toko asal" value={asal} onChange={setDari} options={[{ value: 'A', label: 'Toko A' }, { value: 'B', label: 'Toko B' }]} /></Field>
+      <p className="text-sm text-[var(--muted)]">Ke <b>Toko {ke}</b></p>
+      <Field label="Jumlah"><Input name="qty" inputMode="decimal" autoFocus required /></Field>
+      <Field label="Catatan (boleh kosong)"><Input name="alasan" /></Field>
+    </FormDialog>
+  );
+}
+
+export function OpnameDialog({ produkId, tutup }: Buka) {
+  const db = useKulak((s) => s.db);
+  const opname = useKulak((s) => s.opname);
+  const [toko, setToko] = useState<Toko>('A');
+  const p = produkId != null ? db.produk[produkId] : null;
+  const s = produkId != null ? stokDari(db, produkId) : { A: 0, B: 0 };
+  return (
+    <FormDialog
+      open={produkId != null}
+      onOpenChange={(v) => { if (!v) { setToko('A'); tutup(); } }}
+      title={`Sesuaikan stok: ${p?.nama ?? ''}`}
+      description="Isi jumlah yang benar-benar ada di rak, lalu tulis alasannya."
+      submitLabel="Simpan penyesuaian"
+      onSubmit={(fd) => {
+        const qtyBaru = parseAngka(String(fd.get('qty') ?? ''), { desimal: true });
+        const alasan = String(fd.get('alasan') ?? '').trim();
+        if (!Number.isFinite(qtyBaru) || qtyBaru < 0) throw new Error('Isi stok sebenarnya dengan angka 0 atau lebih.');
+        if (!alasan) throw new Error('Isi alasan penyesuaian.');
+        opname(produkId!, toko, qtyBaru, alasan);
+        toast.success(`Stok ${p?.nama} di Toko ${toko} disesuaikan ke ${angka(qtyBaru)}.`);
+        setToko('A');
+      }}
+    >
+      <Field label="Toko"><Seg label="Toko" value={toko} onChange={setToko} options={[{ value: 'A', label: 'Toko A' }, { value: 'B', label: 'Toko B' }]} /></Field>
+      <p className="text-sm text-[var(--muted)]">Stok tercatat: <b>{angka(s[toko])}</b></p>
+      <Field label="Stok sebenarnya"><Input name="qty" inputMode="decimal" autoFocus required /></Field>
+      <Field label="Alasan"><Input name="alasan" required placeholder="mis. rusak, hilang, salah hitung" /></Field>
+    </FormDialog>
+  );
+}
+
+export function DetailProdukDialog({ produkId, tutup, onPindah, onOpname }: Buka & { onPindah: (id: number) => void; onOpname: (id: number) => void }) {
+  const db = useKulak((s) => s.db);
+  const setBatas = useKulak((s) => s.setBatas);
+  const p = produkId != null ? db.produk[produkId] : null;
+  const s = produkId != null ? stokDari(db, produkId) : { A: 0, B: 0 };
+  const d = p ? detailProduk(db.pembelian, p) : null;
+  const b = produkId != null ? db.batas[produkId] : null;
+  const baca = (v: FormDataEntryValue | null) => { const t = String(v ?? '').trim(); return t === '' ? null : parseAngka(t, { desimal: true }); };
+  return (
+    <FormDialog
+      open={produkId != null}
+      onOpenChange={(v) => !v && tutup()}
+      title={p?.nama ?? ''}
+      submitLabel="Simpan batas"
+      tutupSetelahSimpan={false}
+      onSubmit={(fd) => {
+        const minA = baca(fd.get('minA'));
+        const minB = baca(fd.get('minB'));
+        if ([minA, minB].some((m) => m !== null && (!Number.isFinite(m) || m < 0))) throw new Error('Isi angka 0 atau lebih, atau kosongkan.');
+        setBatas(produkId!, minA, minB);
+        toast.success('Batas minimum tersimpan.');
+      }}
+    >
+      <div className="grid grid-cols-2 gap-2 text-sm">
+        {[['Toko A', angka(s.A)], ['Toko B', angka(s.B)], ['Harga terakhir', d?.hargaTerakhir == null ? '—' : rupiah(d.hargaTerakhir)], ['Harga rata-rata', d?.hargaRata == null ? '—' : rupiah(d.hargaRata)]].map(([k, v]) => (
+          <div key={k} className="rounded-xl bg-[var(--background)] p-2"><small className="text-[var(--muted)]">{k}</small><p className="font-semibold tabular-nums">{v}</p></div>
+        ))}
+      </div>
+      {d?.jumlahBeli ? <p className="text-xs text-[var(--muted)]">Dibeli {d.jumlahBeli}× · total {angka(d.qtyTotal)} · harga {rupiah(d.hargaMin)} – {rupiah(d.hargaMax)}</p> : null}
+      <h3 className="font-medium">Batas minimum</h3>
+      <p className="text-xs text-[var(--muted)]">Bila stok sama dengan atau di bawah angka ini, barang masuk daftar <b>Perlu kulak</b>. Kosongkan untuk tanpa batas.</p>
+      <div className="grid grid-cols-2 gap-3" key={produkId ?? 'x'}>
+        <Field label="Toko A"><Input name="minA" inputMode="decimal" defaultValue={b?.A ?? ''} placeholder="tanpa batas" /></Field>
+        <Field label="Toko B"><Input name="minB" inputMode="decimal" defaultValue={b?.B ?? ''} placeholder="tanpa batas" /></Field>
+      </div>
+      <h3 className="font-medium">Riwayat beli</h3>
+      <DataTable
+        kolom={[
+          { key: 'tanggal', label: 'Tanggal' }, { key: 'supplier', label: 'Supplier' }, { key: 'toko', label: 'Toko' },
+          { key: 'qty', label: 'Qty', angka: true, render: (r) => angka(Number(r.qty)) },
+          { key: 'harga', label: 'Harga', angka: true, render: (r) => rupiah(Number(r.harga)) },
+        ]}
+        rows={(d?.riwayat ?? []) as Record<string, unknown>[]}
+        kosong="Belum ada pembelian untuk produk ini di HP ini."
+      />
+      <p className="text-xs text-[var(--muted)]">Dari 200 pembelian terbaru yang ada di HP. Riwayat lengkap ada di Master data → Item pembelian.</p>
+      <div className="flex gap-2">
+        <Button type="button" size="sm" variant="outline" onClick={() => { const id = produkId!; tutup(); onPindah(id); }}>Pindah stok</Button>
+        <Button type="button" size="sm" variant="outline" onClick={() => { const id = produkId!; tutup(); onOpname(id); }}>Sesuaikan stok</Button>
+      </div>
+    </FormDialog>
+  );
+}

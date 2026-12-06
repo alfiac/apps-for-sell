@@ -53,7 +53,7 @@ npm install
 npm run dev
 ```
 
-Buka http://localhost:5173. Server lokal memakai PGlite (Postgres di dalam Node) dan menyimpan data di folder `.data/`.
+Buka http://localhost:5173. `npm run dev` menjalankan Vite (React) dan API yang sama dengan produksi, memakai PGlite (Postgres di dalam Node) yang menyimpan data di folder `.data/`.
 
 Test:
 
@@ -65,7 +65,7 @@ npm test
 
 1. **Neon**: buat project di https://neon.tech, salin **connection string**-nya. Tabel dibuat **otomatis** oleh server saat request pertama (dan diperbarui otomatis setiap ada versi baru), jadi tidak perlu menjalankan SQL manual.
    Salin **connection string** (format `postgresql://...`).
-2. **Vercel**: di https://vercel.com, **Add New → Project**, import repo GitHub ini, pilih Framework Preset **Other** (bukan Next.js), build settings dikosongkan.
+2. **Vercel**: di https://vercel.com, **Add New → Project**, import repo GitHub ini, Framework Preset **Vite** (sudah diatur di `vercel.json`: build `npm run build`, output `dist`). Semua `/api/*` dilayani satu fungsi `api/index.js`.
 3. **Storage → Create → Blob**, lalu hubungkan ke project. `BLOB_READ_WRITE_TOKEN` akan terisi otomatis.
 4. **Settings → Environment Variables**:
    - `DATABASE_URL` = connection string Neon

@@ -1,18 +1,20 @@
 {
-  "name": "kulak-app-next",
-  "version": "1.0.0-alpha.1",
+  "name": "kulak-stok",
+  "version": "2.0.0-alpha.1",
   "private": true,
   "type": "module",
-  "description": "Kulak Stok - versi Next.js (App Router). Cabang migrasi, belum menggantikan main.",
+  "description": "Kulak Stok - versi React (Vite) + satu fungsi API Vercel. Cabang migrasi, belum menggantikan main.",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "migrate": "node --env-file-if-exists=.env scripts/migrate.js",
-    "dev:legacy": "node scripts/dev-server.js"
+    "gen-schema": "node scripts/gen-schema.js",
+    "gen-samples": "node scripts/gen-samples.js",
+    "export-dataset": "node --env-file-if-exists=.env scripts/export-dataset.js"
   },
   "dependencies": {
     "@neondatabase/serverless": "1.2.2",
@@ -20,33 +22,32 @@
     "@vercel/blob": "2.9.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "drizzle-orm": "0.45.4",
     "lucide-react": "^1.88.0",
-    "next": "^16.5.0",
-    "next-themes": "^0.4.6",
     "radix-ui": "^1.8.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-router": "^7.9.0",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3",
-    "zod": "^4.6.6"
+    "tesseract.js": "5.1.1",
+    "zustand": "^5.0.8"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.1",
-    "@tailwindcss/postcss": "^4.3.5",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.0.0",
     "drizzle-kit": "^0.31.11",
-    "postcss": "^8.5.34",
+    "drizzle-orm": "0.45.4",
     "tailwindcss": "^4.3.5",
     "typescript": "~5.9.3",
+    "vite": "^7.1.0",
+    "vite-plugin-pwa": "^1.0.3",
     "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=22"
-  },
-  "overrides": {
-    "zod": "^4.6.6"
   }
 }

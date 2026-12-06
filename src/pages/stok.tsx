@@ -1,0 +1,177 @@
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
+import { toast } from 'sonner';
+import { PageLayout } from '@/components/app-shell';
+import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Chip, Seg } from '@/components/ui/seg';
+import { ConfirmDialog } from '@/components/confirm-dialog';
+import { DetailProdukDialog, OpnameDialog, PindahDialog } from '@/components/stok-dialogs';
+import { RevisiPanel } from '@/components/revisi';
+import { TombolFoto } from '@/components/foto-nota';
+import { normKey } from '@/legacy/core.js';
+import { getCaraNilai, hitungKulak, hitungNilai, setCaraNilai, type CaraNilai } from '@/lib/hitung';
+import { useNota } from '@/lib/nota';
+import { fotoDari, stokDari, useKulak, type Outbox, type Pembelian } from '@/lib/store';
+import { angka, cn, rupiah } from '@/lib/utils';
+
+const LABEL: Record<string, string> = { pembelian: 'Pembelian', edit: 'Edit pembelian', opname: 'Penyesuaian stok', foto: 'Foto susulan', pindah: 'Pindah stok', batas: 'Batas minimum', batal: 'Pembatalan' };
+function infoAntrean(o: Outbox) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const x = o as Record<string, any>;
+  switch (o.type ?? 'pembelian') {
+    case 'foto': return 'Foto nota menunggu penyimpanan foto diatur di Vercel';
+    case 'opname': return `${x.nama} · Toko ${x.tokoKode} → ${angka(x.qtyBaru)}`;
+    case 'batal': return `Pembelian #${x.pembelianId} · ${x.alasan}`;
+    case 'batas': return `${x.nama} · A ${x.minA ?? '-'} · B ${x.minB ?? '-'}`;
+    case 'pindah': return `${x.nama} · ${angka(x.qty)} dari Toko ${x.dari} ke Toko ${x.ke}`;
+    default: {
+      const f = x.fotoIds?.length || (x.fotoId ? 1 : 0);
+      return `${x.tanggal} · ${x.supplier || '-'} → Toko ${x.tokoSimpan} · ${x.items?.length ?? 0} item${f ? ` · ${f} foto` : ''}${x.ocr ? ' · data OCR' : ''}`;
+    }
+  }
+}
+
+export default function Stok() {
+  const db = useKulak((s) => s.db);
+  useKulak((s) => s.versi);
+  const batalkan = useKulak((s) => s.batalkan);
+  const bukaEdit = useNota((s) => s.bukaEdit);
+  const nav = useNavigate();
+  const { hash } = useLocation();
+  const [cara, setCara] = useState<CaraNilai>(getCaraNilai);
+  const [cari, setCari] = useState('');
+  const [arsip, setArsip] = useState(false);
+  const [detail, setDetail] = useState<number | null>(null);
+  const [pindah, setPindah] = useState<number | null>(null);
+  const [opname, setOpname] = useState<number | null>(null);
+  const [batal, setBatal] = useState<Pembelian | null>(null);
+  const [revisi, setRevisi] = useState<number | null>(null);
+
+  useEffect(() => { if (hash === '#kulak') document.getElementById('kulak')?.scrollIntoView({ behavior: 'smooth' }); }, [hash]);
+
+  const nilai = hitungNilai(db, cara);
+  const kulak = hitungKulak(db);
+  const adaBatas = Object.values(db.batas).some((b) => b.A != null || b.B != null);
+  const k = normKey(cari);
+  const produk = Object.values(db.produk)
+    .filter((p) => {
+      const s = stokDari(db, p.id);
+      if (p.aktif === false && !arsip && !s.A && !s.B) return false; // arsip disembunyikan bila stok kosong
+      return !k || p.key.includes(k);
+    })
+    .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+  const pending = new Set(db.outbox.filter((o) => (o.type ?? 'pembelian') === 'pembelian').map((o) => o.clientId));
+
+  return (
+    <PageLayout title="Stok & riwayat" bantuan="data">
+      <Card title="Nilai stok" actions={<Seg label="Cara hitung nilai" value={cara} onChange={(c) => { setCara(c); setCaraNilai(c); }} options={[{ value: 'terakhir', label: 'Harga terakhir' }, { value: 'rata', label: 'Rata-rata' }]} />}>
+        <div className="grid grid-cols-3 gap-2">
+          <div className="col-span-3 sm:col-span-1"><small className="text-[var(--muted)]">Total</small><p className="text-xl font-semibold tabular-nums">{rupiah(nilai.total)}</p></div>
+          <div><small className="text-[var(--muted)]">Toko A</small><p className="font-semibold tabular-nums">{rupiah(nilai.A)}</p></div>
+          <div><small className="text-[var(--muted)]">Toko B</small><p className="font-semibold tabular-nums">{rupiah(nilai.B)}</p></div>
+        </div>
+        <ul className="mt-3 flex flex-col gap-1 text-sm">
+          {nilai.produk.slice(0, 5).map((p) => <li key={p.produkId} className="flex justify-between"><span>{p.nama}</span><b className="tabular-nums">{rupiah(p.nilai)}</b></li>)}
+        </ul>
+        <p className="mt-2 text-xs text-[var(--muted)]">{nilai.tanpaHarga ? `${nilai.tanpaHarga} produk belum punya harga beli sehingga tidak dihitung. ` : ''}Stok minus tidak dihitung. Penjualan belum dicatat, jadi angka ini adalah nilai barang masuk sampai opname terakhir.</p>
+      </Card>
+
+      <Card id="kulak" title={`Perlu kulak${kulak.length ? ` · ${kulak.length} barang` : ''}`}>
+        {kulak.length ? (
+          <ul className="flex flex-col gap-2 text-sm">
+            {kulak.map((x) => (
+              <li key={`${x.produkId}-${x.toko}`} className="flex flex-wrap items-center gap-2">
+                <button type="button" className="font-medium text-[var(--accent)] underline-offset-2 hover:underline" onClick={() => setDetail(x.produkId)}>{x.nama}</button>
+                <Chip>Toko {x.toko}</Chip>
+                <span className="text-xs text-[var(--muted)]">stok {angka(x.stok)} · batas {angka(x.min)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="text-sm text-[var(--muted)]">{adaBatas ? 'Semua stok masih di atas batas minimum.' : 'Belum ada batas minimum. Ketuk nama barang di daftar stok, lalu isi "Batas minimum".'}</p>}
+      </Card>
+
+      <Card title="Stok per toko">
+        <div className="mb-3 flex items-center gap-3">
+          <Input placeholder="Cari produk…" value={cari} onChange={(e) => setCari(e.target.value)} />
+          <label className="flex shrink-0 items-center gap-1 text-xs text-[var(--muted)]"><input type="checkbox" checked={arsip} onChange={(e) => setArsip(e.target.checked)} /> Tampilkan arsip</label>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-[var(--muted)]"><tr><th className="py-1">Produk</th><th className="text-right">Toko A</th><th className="text-right">Toko B</th><th /></tr></thead>
+            <tbody>
+              {produk.map((p) => {
+                const s = stokDari(db, p.id);
+                const b = db.batas[p.id] ?? { A: null, B: null };
+                const kurang = (t: 'A' | 'B') => b[t] != null && s[t] <= (b[t] as number);
+                const sel = (t: 'A' | 'B') => <td className={cn('text-right tabular-nums', s[t] < 0 && 'text-[var(--danger)]', kurang(t) && 'font-semibold text-amber-600')} title={b[t] != null ? `Batas minimum ${angka(b[t])}` : undefined}>{angka(s[t])}</td>;
+                return (
+                  <tr key={p.id} className={cn('border-t border-[var(--border)]', p.aktif === false && 'opacity-60')}>
+                    <td className="py-2 pr-2"><button type="button" className="text-left font-medium text-[var(--accent)] hover:underline" onClick={() => setDetail(p.id)}>{p.nama}</button>{kurang('A') || kurang('B') ? <> <Chip tone="warn">perlu kulak</Chip></> : null}</td>
+                    {sel('A')}{sel('B')}
+                    <td className="py-2 pl-2"><div className="flex justify-end gap-1"><Button size="sm" variant="outline" onClick={() => setPindah(p.id)}>Pindah</Button><Button size="sm" variant="outline" onClick={() => setOpname(p.id)}>Sesuaikan</Button></div></td>
+                  </tr>
+                );
+              })}
+              {!produk.length ? <tr><td colSpan={4} className="py-4 text-center text-[var(--muted)]">{cari ? 'Tidak ada produk yang cocok' : 'Belum ada produk'}</td></tr> : null}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      <Card title="Menunggu dikirim">
+        {db.outbox.length ? (
+          <ul className="flex flex-col gap-1 text-sm">
+            {db.outbox.map((o, i) => <li key={i}><Chip tone="new">{LABEL[o.type ?? 'pembelian']}</Chip> {infoAntrean(o)}{o.error ? <span className="ml-1 text-[var(--danger)]">{o.error}</span> : null}</li>)}
+          </ul>
+        ) : <p className="text-sm text-[var(--muted)]">Tidak ada. Semua sudah terkirim.</p>}
+      </Card>
+
+      <Card title="Riwayat pembelian">
+        <ul className="flex flex-col divide-y divide-[var(--border)]">
+          {[...db.pembelian].reverse().map((r) => {
+            const foto = fotoDari(r);
+            return (
+              <li key={r.id} className="flex flex-col gap-2 py-2 text-sm">
+                <div className="flex flex-wrap items-center gap-1">
+                  <b>{r.tanggal}</b> · {r.supplier || '-'} → Toko {r.tokoSimpan} · {r.items.length} item · {rupiah(r.total)}
+                  {r.clientId && pending.has(r.clientId) ? <Chip tone="new">belum terkirim</Chip> : null}
+                  {r.totalNota != null && Math.abs(r.totalNota - r.total) >= 1 ? <Chip tone="bad">selisih nota {rupiah(Math.abs(r.totalNota - r.total))}</Chip> : null}
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  <Button size="sm" variant="outline" onClick={() => { bukaEdit(r); nav('/nota'); }}>Edit</Button>
+                  <Button size="sm" variant="outline" className="text-[var(--danger)]" onClick={() => setBatal(r)}>Batalkan</Button>
+                  {r.revisi && !r.lokal ? <Button size="sm" variant="outline" onClick={() => setRevisi(revisi === r.id ? null : r.id)}>Lihat revisi ({r.revisi})</Button> : null}
+                  {foto.map((u, i) => <TombolFoto key={u} url={u} label={foto.length === 1 ? 'Lihat foto nota' : `Foto ${i + 1}`} />)}
+                </div>
+                {revisi === r.id ? <RevisiPanel pembelianId={r.id} /> : null}
+              </li>
+            );
+          })}
+          {!db.pembelian.length ? <li className="py-2 text-sm text-[var(--muted)]">Belum ada pembelian</li> : null}
+        </ul>
+      </Card>
+
+      <Card title="Riwayat penyesuaian">
+        <ul className="flex flex-col gap-1 text-sm">
+          {db.opname.map((o, i) => <li key={i}>{o.waktu ?? ''} · {o.nama} · Toko {o.tokoKode}: {angka(o.sebelum)} → {angka(o.sesudah)} · <span className="text-[var(--muted)]">{o.alasan}</span></li>)}
+          {!db.opname.length ? <li className="text-[var(--muted)]">Belum ada penyesuaian</li> : null}
+        </ul>
+      </Card>
+
+      <DetailProdukDialog produkId={detail} tutup={() => setDetail(null)} onPindah={setPindah} onOpname={setOpname} />
+      <PindahDialog produkId={pindah} tutup={() => setPindah(null)} />
+      <OpnameDialog produkId={opname} tutup={() => setOpname(null)} />
+      <ConfirmDialog
+        open={Boolean(batal)}
+        onOpenChange={(v) => !v && setBatal(null)}
+        title="Batalkan pembelian?"
+        description={batal ? `${batal.tanggal} · ${batal.supplier || '-'} · Toko ${batal.tokoSimpan} · ${batal.items.length} barang · ${rupiah(batal.total)}. Stok dikembalikan; catatan tetap ada di Master data.` : ''}
+        confirmLabel="Batalkan pembelian"
+        alasan
+        onConfirm={async (a) => { await batalkan(batal!, a); toast.success('Pembelian dibatalkan, stok dikembalikan.'); }}
+      />
+    </PageLayout>
+  );
+}

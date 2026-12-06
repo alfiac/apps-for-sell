@@ -1,10 +1,10 @@
-// Membuat foto nota simulasi di folder samples/ untuk mencoba OCR (butuh: npm i -D sharp).
+// Membuat foto nota simulasi di folder public/samples/ untuk mencoba OCR (butuh: npm i -D sharp).
 //   node scripts/gen-samples.js
 // Setiap nota digambar sebagai kertas struk, diletakkan miring di atas meja, diberi bintik dan pencahayaan tidak rata.
 import sharp from 'sharp';
 import { mkdir, writeFile } from 'node:fs/promises';
 
-const out = new URL('../samples/', import.meta.url);
+const out = new URL('../public/samples/', import.meta.url);
 await mkdir(out, { recursive: true });
 const rp = (n) => n.toLocaleString('id-ID');
 const pad = (l, r, w = 34) => l + ' '.repeat(Math.max(1, w - l.length - r.length)) + r;
@@ -192,4 +192,4 @@ for (const n of NOTA) {
 await writeFile(new URL('index.json', out), JSON.stringify(NOTA.map(({ file, files, judul, ket, total, items }) => ({
   file, ...(files ? { files } : {}), judul, ket, total, jumlah_barang: items.length,
 })), null, 2) + '\n');
-console.log('samples/index.json diperbarui');
+console.log('public/samples/index.json diperbarui');

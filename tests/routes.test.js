@@ -16,7 +16,7 @@ test('router: semua endpoint terpetakan, metode salah 405, tidak dikenal 404', a
   assert.equal((await r('GET', '/api/tidak-ada')).status, 404);
 });
 
-test('jumlah fungsi Vercel tetap di bawah batas paket Hobby (12)', () => {
-  const routes = readdirSync(new URL('../src/app/api/', import.meta.url), { recursive: true }).filter((f) => /route\.(ts|js)$/.test(String(f)));
-  assert.ok(routes.length <= 12, `jumlah route handler ${routes.length}`);
+test('jumlah fungsi Vercel tetap di bawah batas paket Hobby (12): hanya api/index.js', () => {
+  const files = readdirSync(new URL('../api/', import.meta.url), { recursive: true }).filter((f) => /.(js|ts|mjs)$/.test(String(f)));
+  assert.deepEqual(files, ['index.js']);
 });

@@ -1,0 +1,181 @@
+// Nota yang sedang diinput: foto (bisa beberapa untuk nota panjang) + OCR per baris + tabel editable.
+// Dipindah dari app.js versi lama. Disimpan di memori (Zustand) supaya tidak hilang saat pindah halaman.
+import { create } from 'zustand';
+import { barisTumpangTindih, detectTotal, rowsFromLines } from '@/legacy/core.js';
+import { fotoDel, fotoPut, siapkanFoto } from '@/lib/idb';
+import { hariIni, idBaru } from '@/lib/utils';
+import type { Pembelian, Toko } from '@/lib/store';
+import { fotoDari } from '@/lib/store';
+
+export const OCR_ENGINE = 'tesseract.js@5.1.1';
+export const OCR_LANG = 'ind+eng';
+export const MAKS_FOTO = 5;
+
+export type BarisOcr = { text: string; conf: number; bbox: [number, number, number, number] };
+export type Halaman = {
+  foto: { id: string; url: string; width: number; height: number; bitmap: ImageBitmap | null; blob: Blob };
+  ocr: { width: number; height: number; text: string; lines: BarisOcr[] } | null;
+  gt: { text: string; abaikan: boolean; dup?: boolean }[];
+};
+export type Row = { teks: string; nama: string; qty: string; harga: string; peringatan?: string; saranHarga?: string };
+export type Editor = {
+  mode: 'baru' | 'edit'; recId: number | null; rows: Row[]; supplier: string; tanggal: string; toko: Toko;
+  totalNota: string; alasan: string; fotoUrls?: string[];
+};
+
+export const barisKosong = (): Row => ({ teks: '', nama: '', qty: '', harga: '' });
+
+type State = {
+  halaman: Halaman[];
+  ocrStatus: string;
+  manual: string; // teks nota diketik manual (tanpa foto / OCR gagal)
+  editor: Editor | null;
+  prosesFoto: (file: Blob, lanjutan: boolean) => Promise<void>;
+  resetFoto: (hapusDariHp?: boolean) => Promise<void>;
+  ubahGt: (hi: number, i: number, ubah: Partial<{ text: string; abaikan: boolean }>) => void;
+  setManual: (t: string) => void;
+  notaLines: () => string[];
+  dataFoto: () => { fotoIds: string[]; ocr: unknown; ocrGt: unknown };
+  bukaBaru: (alias: Record<string, string>) => void;
+  bukaKosong: () => void;
+  bukaEdit: (rec: Pembelian) => void;
+  setEditor: (e: Partial<Editor>) => void;
+  setRow: (i: number, r: Partial<Row>, hapusPeringatan?: boolean) => void;
+  tambahRow: () => void;
+  hapusRow: (i: number) => void;
+  selesai: () => void;
+};
+
+const adaOcr = (h: Halaman[]) => h.some((x) => x.ocr && x.ocr.lines.length);
+
+export const useNota = create<State>((set, get) => ({
+  halaman: [],
+  ocrStatus: '',
+  manual: '',
+  editor: null,
+
+  resetFoto: async (hapusDariHp = true) => {
+    for (const h of get().halaman) {
+      if (hapusDariHp) await fotoDel(h.foto.id).catch(() => {});
+      URL.revokeObjectURL(h.foto.url);
+      h.foto.bitmap?.close?.();
+    }
+    set({ halaman: [], ocrStatus: '' });
+  },
+
+  // Proses satu foto: simpan di HP, OCR, lalu tampilkan barisnya. lanjutan = tambahkan ke foto sebelumnya.
+  prosesFoto: async (file, lanjutan) => {
+    if (!lanjutan) await get().resetFoto();
+    if (get().halaman.length >= MAKS_FOTO) return set({ ocrStatus: `Maksimal ${MAKS_FOTO} foto per nota.` });
+    const no = get().halaman.length + 1;
+    set({ ocrStatus: `Memproses foto ${no}…` });
+    let hal: Halaman;
+    try {
+      const img = await siapkanFoto(file);
+      const id = idBaru();
+      await fotoPut(id, img.blob);
+      hal = { foto: { id, url: URL.createObjectURL(img.blob), width: img.width, height: img.height, bitmap: await createImageBitmap(img.blob), blob: img.blob }, ocr: null, gt: [] };
+      set({ halaman: [...get().halaman, hal] });
+    } catch (err) {
+      return set({ ocrStatus: `Foto ${no} tidak bisa diproses: ${(err as Error).message}` });
+    }
+    set({ ocrStatus: `Membaca foto ${no}… (pertama kali bisa lama, mesin OCR diunduh sekali)` });
+    try {
+      // mesin OCR dimuat saat dibutuhkan saja, supaya aplikasi cepat terbuka
+      const { default: Tesseract } = await import('tesseract.js');
+      const { data } = await Tesseract.recognize(hal.foto.blob, OCR_LANG, {
+        logger: (m) => {
+          if (m.status === 'recognizing text') set({ ocrStatus: `Membaca foto ${no}… ${Math.round(m.progress * 100)}%` });
+        },
+      });
+      const lines: BarisOcr[] = (data.lines ?? [])
+        .map((l) => ({
+          text: l.text.replace(/\s+/g, ' ').trim(),
+          conf: Math.round(l.confidence ?? 0),
+          bbox: [l.bbox.x0, l.bbox.y0, l.bbox.x1, l.bbox.y1].map(Math.round) as BarisOcr['bbox'],
+        }))
+        .filter((l) => l.text);
+      const halaman = get().halaman;
+      const idx = halaman.indexOf(hal);
+      const baru: Halaman = { ...hal, ocr: { width: hal.foto.width, height: hal.foto.height, text: data.text, lines }, gt: lines.map((l) => ({ text: l.text, abaikan: false })) };
+      // baris di awal foto lanjutan yang sama dengan akhir foto sebelumnya: tandai abaikan
+      let dup = 0;
+      const sebelumnya = halaman.slice(0, idx).reverse().find((h) => h.ocr);
+      if (sebelumnya) {
+        dup = barisTumpangTindih(sebelumnya.gt.filter((g) => !g.abaikan).map((g) => g.text), baru.gt.map((g) => g.text));
+        for (let i = 0; i < dup; i++) baru.gt[i] = { ...baru.gt[i], abaikan: true, dup: true };
+      }
+      set({
+        halaman: halaman.map((h) => (h === hal ? baru : h)),
+        ocrStatus: lines.length
+          ? `Foto ${no}: terbaca ${lines.length} baris${dup ? `, ${dup} baris sama dengan foto sebelumnya dilewati` : ''}. Cocokkan setiap baris dengan potongan gambarnya.`
+          : `Foto ${no}: tidak ada teks terbaca. Ketik teks nota di bawah.`,
+      });
+    } catch (err) {
+      set({ ocrStatus: `OCR foto ${no} gagal: ${(err as Error).message}. Ketik teks nota di bawah, atau isi langsung di tabel.` });
+    }
+  },
+
+  ubahGt: (hi, i, ubah) => set({
+    halaman: get().halaman.map((h, x) => (x !== hi ? h : { ...h, gt: h.gt.map((g, y) => (y === i ? { ...g, ...ubah } : g)) })),
+  }),
+  setManual: (manual) => set({ manual }),
+
+  // Teks nota untuk membangun tabel: semua foto berurutan, atau teks manual
+  notaLines: () => {
+    const { halaman, manual } = get();
+    if (adaOcr(halaman)) return halaman.flatMap((h) => (h.ocr ? h.gt.filter((g) => !g.abaikan).map((g) => g.text) : []));
+    return manual.split(/\r?\n/);
+  },
+
+  // Data foto untuk dikirim: id foto, OCR per halaman (dengan nomor fotonya) dan koreksinya (dataset OCR)
+  dataFoto: () => {
+    const { halaman } = get();
+    const pakai = halaman.map((h, i) => ({ h, i })).filter(({ h }) => h.ocr && h.ocr.lines.length);
+    return {
+      fotoIds: halaman.map((h) => h.foto.id),
+      ocr: pakai.length ? { engine: OCR_ENGINE, lang: OCR_LANG, halaman: pakai.map(({ h, i }) => ({ foto: i, ...h.ocr })) } : null,
+      ocrGt: pakai.length ? pakai.map(({ h }) => h.gt.map(({ text, abaikan }) => ({ text, abaikan }))) : null,
+    };
+  },
+
+  bukaBaru: (alias) => {
+    const lines = get().notaLines();
+    const rows = rowsFromLines(lines, alias) as Row[];
+    const total = detectTotal(lines);
+    set({ editor: { mode: 'baru', recId: null, rows: rows.length ? rows : [barisKosong()], supplier: '', tanggal: hariIni(), toko: 'A', totalNota: total ? String(total) : '', alasan: '' } });
+  },
+  bukaKosong: () => set({ editor: { mode: 'baru', recId: null, rows: [barisKosong(), barisKosong(), barisKosong()], supplier: '', tanggal: hariIni(), toko: 'A', totalNota: '', alasan: '' } }),
+  bukaEdit: (rec) => set({
+    editor: {
+      mode: 'edit', recId: rec.id,
+      rows: rec.items.map((it) => ({ teks: it.teks ?? it.nama, nama: it.nama, qty: String(it.qty), harga: String(it.harga) })),
+      supplier: rec.supplier, tanggal: rec.tanggal, toko: rec.tokoSimpan,
+      totalNota: rec.totalNota == null ? '' : String(rec.totalNota), alasan: '', fotoUrls: fotoDari(rec),
+    },
+  }),
+  setEditor: (e) => set({ editor: { ...get().editor!, ...e } }),
+  setRow: (i, r, hapusPeringatan) => {
+    const ed = get().editor!;
+    set({ editor: { ...ed, rows: ed.rows.map((row, x) => {
+      if (x !== i) return row;
+      const n = { ...row, ...r };
+      if (hapusPeringatan) { delete n.peringatan; delete n.saranHarga; }
+      return n;
+    }) } });
+  },
+  tambahRow: () => { const ed = get().editor!; set({ editor: { ...ed, rows: [...ed.rows, barisKosong()] } }); },
+  hapusRow: (i) => { const ed = get().editor!; set({ editor: { ...ed, rows: ed.rows.filter((_, x) => x !== i) } }); },
+
+  // setelah disimpan: foto tetap di IndexedDB sampai terkirim, jadi tidak dihapus dari HP
+  selesai: () => {
+    const wasBaru = get().editor?.mode === 'baru';
+    if (wasBaru) {
+      for (const h of get().halaman) { URL.revokeObjectURL(h.foto.url); h.foto.bitmap?.close?.(); }
+      set({ halaman: [], manual: '', ocrStatus: '' });
+    }
+    set({ editor: null });
+  },
+}));
+
+export const adaOcrDi = adaOcr;

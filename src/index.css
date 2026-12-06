@@ -1,0 +1,44 @@
+@import 'tailwindcss';
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Warna lembut seperti versi lama. Terang di :root, gelap lewat class .dark (lib/tampilan.ts). */
+:root {
+  --background: #f7f6f2;
+  --foreground: #2b2a27;
+  --card: #ffffff;
+  --muted: #6b6860;
+  --border: #e4e1d8;
+  --accent: #3f7a5a;
+  --accent-soft: #e3efe7;
+  --warning: #f3e7b5;
+  --danger: #b4493f;
+  --ok: #3f7a5a;
+  --new: #2f6f9f;
+}
+.dark {
+  --background: #1d1f1c;
+  --foreground: #ece9e1;
+  --card: #262823;
+  --muted: #a3a093;
+  --border: #3a3c35;
+  --accent: #7fb596;
+  --accent-soft: #2e3a31;
+  --warning: #4a4220;
+  --danger: #d9776c;
+  --ok: #7fb596;
+  --new: #7fb0d6;
+}
+/* mode simulasi: warna aksen jingga supaya jelas sedang latihan */
+.mode-simulasi { --accent: #b45309; --accent-soft: #f6e6c6; }
+.dark.mode-simulasi { --accent: #f59e0b; --accent-soft: #3a2a10; }
+
+/* ukuran teks (Pengaturan) */
+html[data-teks='besar'] #root { zoom: 1.15; }
+html[data-teks='sangat'] #root { zoom: 1.32; }
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  -webkit-tap-highlight-color: transparent;
+}
+input, select, textarea { font-size: 16px; } /* cegah zoom otomatis di iPhone */
