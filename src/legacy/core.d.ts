@@ -29,6 +29,7 @@ export declare function detectTotal(...args: any[]): any;
 export declare function similarity(...args: any[]): any;
 export declare function bestMatch(...args: any[]): any;
 export declare function rowsFromLines(...args: any[]): any;
+export declare function rowsFromLinesDetail(...args: any[]): any;
 export declare function diffItems(...args: any[]): any;
 export declare function checkOcr(...args: any[]): any;
 export declare function rekapPengeluaran(...args: any[]): any;

@@ -1,7 +1,7 @@
 // Nota yang sedang diinput: foto (bisa beberapa untuk nota panjang) + OCR per baris + tabel editable.
 // Dipindah dari app.js versi lama. Disimpan di memori (Zustand) supaya tidak hilang saat pindah halaman.
 import { create } from 'zustand';
-import { barisTumpangTindih, detectTotal, rowsFromLines } from '@/legacy/core.js';
+import { barisTumpangTindih, detectTotal, rowsFromLines, rowsFromLinesDetail } from '@/legacy/core.js';
 import { fotoDel, fotoPut, siapkanFoto } from '@/lib/idb';
 import { hariIni, idBaru } from '@/lib/utils';
 import type { Pembelian, Toko } from '@/lib/store';
@@ -15,7 +15,7 @@ export type BarisOcr = { text: string; conf: number; bbox: [number, number, numb
 export type Halaman = {
   foto: { id: string; url: string; width: number; height: number; bitmap: ImageBitmap | null; blob: Blob };
   ocr: { width: number; height: number; text: string; lines: BarisOcr[] } | null;
-  gt: { text: string; abaikan: boolean; dup?: boolean }[];
+  gt: { text: string; abaikan: boolean; dup?: boolean; gabung?: boolean }[];
 };
 export type Row = { teks: string; nama: string; qty: string; harga: string; peringatan?: string; saranHarga?: string; saranQty?: string; diskon?: string };
 export type Editor = {
@@ -32,7 +32,7 @@ type State = {
   editor: Editor | null;
   prosesFoto: (file: Blob, lanjutan: boolean) => Promise<void>;
   resetFoto: (hapusDariHp?: boolean) => Promise<void>;
-  ubahGt: (hi: number, i: number, ubah: Partial<{ text: string; abaikan: boolean }>) => void;
+  ubahGt: (hi: number, i: number, ubah: Partial<{ text: string; abaikan: boolean; gabung: boolean }>) => void;
   setManual: (t: string) => void;
   notaLines: () => string[];
   dataFoto: () => { fotoIds: string[]; ocr: unknown; ocrGt: unknown };
@@ -47,6 +47,36 @@ type State = {
 };
 
 const adaOcr = (h: Halaman[]) => h.some((x) => x.ocr && x.ocr.lines.length);
+
+// Baris yang dipakai untuk membangun tabel: tidak diabaikan, dan baris bertanda "gabung" disambung ke baris di atasnya.
+// ref = baris foto yang membentuknya (satu atau dua), untuk menampilkan status pasangan di layar foto.
+export type BarisPakai = { teks: string; ref: { hi: number; i: number }[] };
+export function barisPakai(halaman: Halaman[]): BarisPakai[] {
+  const out: BarisPakai[] = [];
+  halaman.forEach((h, hi) => {
+    if (!h.ocr) return;
+    h.gt.forEach((g, i) => {
+      if (g.abaikan) return;
+      const prev = out.at(-1);
+      if (g.gabung && prev) { prev.teks = `${prev.teks} ${g.text}`.trim(); prev.ref.push({ hi, i }); } else out.push({ teks: g.text, ref: [{ hi, i }] });
+    });
+  });
+  return out;
+}
+
+export type StatusBaris = { jenis: 'satu' | 'nama' | 'qty' | 'yatim-nama' | 'yatim-qty' | 'diskon' | 'lain'; pasang?: number };
+// Status pasangan per baris foto: kunci "hi:i". Dibangun dari parser yang sama dengan tabel nota.
+export function pasanganFoto(halaman: Halaman[]): Map<string, StatusBaris> {
+  const pakai = barisPakai(halaman);
+  const { status } = rowsFromLinesDetail(pakai.map((b) => b.teks), {}, { yatim: true }) as { status: (StatusBaris | null)[] };
+  const peta = new Map<string, StatusBaris>();
+  status.forEach((st, k) => {
+    if (!st) return;
+    for (const r of pakai[k].ref) peta.set(`${r.hi}:${r.i}`, st);
+  });
+  return peta;
+}
+
 
 export const useNota = create<State>((set, get) => ({
   halaman: [],
@@ -141,7 +171,7 @@ export const useNota = create<State>((set, get) => ({
   // Teks nota untuk membangun tabel: semua foto berurutan, atau teks manual
   notaLines: () => {
     const { halaman, manual } = get();
-    if (adaOcr(halaman)) return halaman.flatMap((h) => (h.ocr ? h.gt.filter((g) => !g.abaikan).map((g) => g.text) : []));
+    if (adaOcr(halaman)) return barisPakai(halaman).map((b) => b.teks);
     return manual.split(/\r?\n/);
   },
 
@@ -152,13 +182,14 @@ export const useNota = create<State>((set, get) => ({
     return {
       fotoIds: halaman.map((h) => h.foto.id),
       ocr: pakai.length ? { engine: OCR_ENGINE, lang: OCR_LANG, halaman: pakai.map(({ h, i }) => ({ foto: i, ...h.ocr })) } : null,
-      ocrGt: pakai.length ? pakai.map(({ h }) => h.gt.map(({ text, abaikan }) => ({ text, abaikan }))) : null,
+      ocrGt: pakai.length ? pakai.map(({ h }) => h.gt.map(({ text, abaikan, gabung }) => ({ text, abaikan, ...(gabung ? { gabung } : {}) }))) : null,
     };
   },
 
   bukaBaru: (alias) => {
     const lines = get().notaLines();
-    const rows = rowsFromLines(lines, alias) as Row[];
+    // dari foto: baris yatim (nama tanpa harga, harga tanpa nama) tetap masuk tabel bertanda merah, dibetulkan di sana
+    const rows = rowsFromLines(lines, alias, { yatim: adaOcr(get().halaman) }) as Row[];
     const total = detectTotal(lines);
     set({ editor: { mode: 'baru', recId: null, rows: rows.length ? rows : [barisKosong()], supplier: '', tanggal: hariIni(), toko: 'A', totalNota: total ? String(total) : '', alasan: '' } });
   },

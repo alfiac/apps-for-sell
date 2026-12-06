@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useShallow } from 'zustand/react/shallow';
 import { Camera, ImagePlus, RotateCcw } from 'lucide-react';
@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/ui/seg';
 import { Dialog } from '@/components/ui/dialog';
 import { IsiBantuan } from '@/components/bantuan';
-import { adaOcrDi, MAKS_FOTO, useNota, type Halaman } from '@/lib/nota';
+import { adaOcrDi, MAKS_FOTO, pasanganFoto, useNota, type Halaman, type StatusBaris } from '@/lib/nota';
 import { useKulak } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
@@ -35,6 +35,53 @@ const Potongan = memo(function Potongan({ h, i }: { h: Halaman; i: number }) {
   return <canvas ref={ref} className="max-w-full rounded border border-[var(--border)] bg-white" aria-label={`Potongan gambar baris ${i + 1}`} />;
 });
 
+const LABEL_STATUS: Record<StatusBaris['jenis'], { teks: string; tone: 'ok' | 'warn' | 'new' | 'bad' | null }> = {
+  satu: { teks: 'barang lengkap', tone: 'ok' },
+  nama: { teks: 'nama, pasangan: harga di bawah', tone: 'ok' },
+  qty: { teks: 'harga, pasangan: nama di atas', tone: 'ok' },
+  'yatim-nama': { teks: 'nama belum punya harga', tone: 'warn' },
+  'yatim-qty': { teks: 'harga belum punya nama', tone: 'warn' },
+  diskon: { teks: 'diskon', tone: 'new' },
+  lain: { teks: 'bukan barang / kepala nota (dilewati)', tone: null },
+};
+
+// Satu baris di layar foto: potongan gambar + status pasangan + pilihan abaikan / gabung.
+// Teks hasil bacaan disembunyikan (tetap dipakai untuk menyusun tabel); koreksinya ada di bagian lipat.
+const BarisFoto = memo(function BarisFoto({ h, hi, i, st, bisaGabung, ubahGt }: {
+  h: Halaman; hi: number; i: number; st?: StatusBaris; bisaGabung: boolean; ubahGt: (hi: number, i: number, u: Partial<{ text: string; abaikan: boolean; gabung: boolean }>) => void;
+}) {
+  const g = h.gt[i];
+  const l = (h.ocr as NonNullable<Halaman['ocr']>).lines[i];
+  const info = !g.abaikan && st ? LABEL_STATUS[st.jenis] : null;
+  const yatim = st?.jenis === 'yatim-nama' || st?.jenis === 'yatim-qty';
+  return (
+    <li className={cn('flex flex-col gap-1 rounded-xl border border-[var(--border)] p-2', g.abaikan && 'opacity-50', yatim && !g.abaikan && 'border-[var(--warning)] bg-[var(--warning)]/20')}>
+      <Potongan h={h} i={i} />
+      <div className="flex flex-wrap items-center gap-1 text-xs">
+        {g.abaikan ? <Chip tone="bad">diabaikan</Chip> : info ? (info.tone ? <Chip tone={info.tone}>{info.teks}</Chip> : <span className="text-[var(--muted)]">{info.teks}</span>) : null}
+        {g.gabung && !g.abaikan ? <Chip tone="new">digabung ke baris di atas</Chip> : null}
+        {g.dup ? <Chip tone="warn">sama dengan foto sebelumnya</Chip> : null}
+        <span className="ml-auto flex gap-1">
+          {!g.abaikan && bisaGabung && (yatim || g.gabung) ? (
+            <Button size="sm" variant="outline" onClick={() => ubahGt(hi, i, { gabung: !g.gabung })}>{g.gabung ? 'Lepas gabungan' : 'Gabung ke atas'}</Button>
+          ) : null}
+          <Button size="sm" variant={g.abaikan ? 'default' : 'outline'} aria-pressed={g.abaikan} onClick={() => ubahGt(hi, i, { abaikan: !g.abaikan })}>{g.abaikan ? 'Pakai lagi' : 'Abaikan'}</Button>
+        </span>
+      </div>
+      <details className="text-xs text-[var(--muted)]">
+        <summary className="cursor-pointer">Teks bacaan (yakin {l.conf}%)</summary>
+        <input
+          value={g.text}
+          onChange={(e) => ubahGt(hi, i, { text: e.target.value })}
+          aria-label={`Teks foto ${hi + 1} baris ${i + 1}`}
+          className="mt-1 h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 font-mono text-sm text-[var(--foreground)]"
+        />
+        <span className="mt-1 block">OCR asli: {l.text}</span>
+      </details>
+    </li>
+  );
+});
+
 // Status OCR diperbarui setiap persen kemajuan: dipisah supaya hanya baris ini yang ter-render ulang
 function StatusOcr() {
   const ocrStatus = useNota((s) => s.ocrStatus);
@@ -56,6 +103,19 @@ export default function Catat() {
   const [contohBuka, setContohBuka] = useState(false);
   const [contoh, setContoh] = useState<Contoh[] | null>(null);
   const ocrMode = adaOcrDi(halaman);
+  const [hanyaCek, setHanyaCek] = useState(false);
+  // status pasangan nama ↔ harga per baris, dihitung ulang hanya saat baris berubah
+  const pasangan = useMemo(() => pasanganFoto(halaman), [halaman]);
+  const ringkas = useMemo(() => {
+    let pasang = 0; let yatim = 0;
+    halaman.forEach((h, hi) => h.gt.forEach((g, i) => {
+      if (g.abaikan) return;
+      const j = pasangan.get(`${hi}:${i}`)?.jenis;
+      if (j === 'satu' || j === 'nama') pasang++;
+      else if (j === 'yatim-nama' || j === 'yatim-qty') yatim++;
+    }));
+    return { pasang, yatim };
+  }, [halaman, pasangan]);
 
   // dibuka dari menu "Coba contoh nota"
   useEffect(() => {
@@ -139,24 +199,23 @@ export default function Catat() {
 
       {ocrMode ? (
         <Card title="Cek setiap baris">
+          <p className="mb-2 text-xs text-[var(--muted)]">Cocokkan potongan gambar dengan nota. Tekan <b>Abaikan</b> untuk baris yang bukan barang. Isi nama, qty, dan harga dibetulkan di langkah berikutnya (tabel nota); teks hasil bacaan tetap dipakai dan bisa dilihat di lipatan "Teks bacaan".</p>
+          <p role="status" className="mb-2 rounded-xl bg-[var(--accent-soft)] px-3 py-2 text-sm">
+            {ringkas.pasang} pasang/barang lengkap
+            {ringkas.yatim ? <> · <b>{ringkas.yatim} baris belum berpasangan</b> (tetap masuk tabel, bertanda merah)</> : null}
+          </p>
+          {ringkas.yatim ? (
+            <label className="mb-2 flex items-center gap-2 text-xs"><input type="checkbox" checked={hanyaCek} onChange={(e) => setHanyaCek(e.target.checked)} /> Tampilkan hanya yang perlu dicek</label>
+          ) : null}
           <ol className="flex flex-col gap-3">
             {halaman.map((h, hi) => h.ocr ? [
               halaman.length > 1 ? <li key={`j${hi}`} className="text-xs font-semibold uppercase text-[var(--muted)]">Foto {hi + 1}</li> : null,
-              ...h.ocr.lines.map((l, i) => (
-                <li key={`${hi}:${i}`} className={cn('flex flex-col gap-1', h.gt[i].abaikan && 'opacity-50')}>
-                  <Potongan h={h} i={i} />
-                  <div className="flex items-center gap-2">
-                    <input
-                      value={h.gt[i].text}
-                      onChange={(e) => ubahGt(hi, i, { text: e.target.value })}
-                      aria-label={`Teks foto ${hi + 1} baris ${i + 1}`}
-                      className="h-9 flex-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 font-mono text-sm"
-                    />
-                    <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={h.gt[i].abaikan} onChange={(e) => ubahGt(hi, i, { abaikan: e.target.checked })} /> abaikan</label>
-                  </div>
-                  <span className="text-xs text-[var(--muted)]">{h.gt[i].dup ? <><Chip tone="warn">Sama dengan foto sebelumnya</Chip> · </> : null}OCR: {l.text} · yakin {l.conf}%</span>
-                </li>
-              )),
+              ...h.ocr.lines.map((_, i) => {
+                const st = pasangan.get(`${hi}:${i}`);
+                const yatim = st?.jenis === 'yatim-nama' || st?.jenis === 'yatim-qty';
+                if (hanyaCek && !yatim && !h.gt[i].gabung) return null;
+                return <BarisFoto key={`${hi}:${i}`} h={h} hi={hi} i={i} st={st} bisaGabung={i > 0 || hi > 0} ubahGt={ubahGt} />;
+              }),
             ] : null)}
           </ol>
         </Card>

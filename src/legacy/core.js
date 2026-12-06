@@ -20,6 +20,8 @@ const RE_TRIPLE = new RegExp(`^(.+?)\\s+${NUM}\\s+${PRICE}\\s+${PRICE}$`, 'i');
 const RE_PAIR = new RegExp(`^(.+?)\\s+${NUM}\\s+${PRICE}$`, 'i');
 const RE_QTY_LINE = new RegExp(`^${NUM}\\s*(?:${UNIT}\\s*)?${SEP}\\s*${PRICE}(?:\\s+=?\\s*${PRICE})?$`, 'i');
 
+// nama "KG" / "PCS" saja: itu satuan dari baris qty ("2 KG x 17.500"), bukan nama barang
+const RE_UNIT_SAJA = new RegExp(`^${UNIT}x?$`, 'i'); // diuji pada huruf saja: "KG x." menjadi "KGx"
 const toQty = (s) => Number(String(s).replace(',', '.'));
 const toPrice = (s) => Number(String(s).replace(/[.,]/g, ''));
 // qty × harga dibanding subtotal di nota. Qty bulat: harus persis (selisih apa pun = salah baca).
@@ -139,7 +141,7 @@ export function rapikanQtyLine(line) {
   return rapikanAngka(line)
     .replace(/[’‘'`´"]/g, ' ')
     .replace(/(\d)\.(?=\s*[a-z])/gi, '$1 ')
-    .replace(/([x@*])\.(?=\d)/gi, '$1 ')
+    .replace(/([x@*])\.\s*(?=\d)/gi, '$1 ')
     .replace(/(\d)@/g, '$1 @ ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -599,8 +601,18 @@ export function parseDiskon(line) {
 //   saranHarga  subtotal ÷ qty bila qty × harga ≠ subtotal, atau harga bersih setelah diskon
 //   saranQty    subtotal ÷ harga bila hasilnya bulat (qty yang salah baca, mis. 6 terbaca 5)
 //   diskon      potongan rupiah untuk barang ini (dari baris DISKON tepat di bawahnya)
-export function rowsFromLines(lines, alias = {}) {
+// Versi dengan status pasangan per baris (dipakai layar foto nota). Status tiap indeks baris:
+//   { jenis: 'satu' }                        barang lengkap dalam satu baris
+//   { jenis: 'nama', pasang: j }             nama barang, pasangannya baris qty/harga j
+//   { jenis: 'qty', pasang: i }              baris qty/harga, pasangannya baris nama i
+//   { jenis: 'yatim-nama' }                  ada nama tetapi tidak ada baris qty/harga sesudahnya
+//   { jenis: 'yatim-qty' }                   ada qty/harga tetapi tidak ada nama sebelumnya
+//   { jenis: 'diskon' } | { jenis: 'lain' }  diskon barang / baris bukan barang (toko, total, alamat)
+// opsi.yatim: baris yatim tetap dimasukkan ke tabel (nama atau qty/harga kosong, bertanda merah) supaya
+// bisa dibetulkan di tabel nota. Nama yatim hanya disimpan setelah barang pertama, jadi kepala nota (nama toko) tidak ikut.
+export function rowsFromLinesDetail(lines, alias = {}, opsi = {}) {
   const rows = [];
+  const status = new Array(lines.length).fill(null);
   const list = lines.map((l) => String(l ?? ''));
   const bulat = (n) => Number.isFinite(n) && n > 0 && Math.abs(n - Math.round(n)) < 1e-9;
   let barisTerakhir = -1; // indeks baris teks terakhir yang menjadi barang (untuk menempelkan diskon)
@@ -623,6 +635,7 @@ export function rowsFromLines(lines, alias = {}) {
     // diskon tepat di bawah sebuah barang (boleh dipisah baris kosong): tempelkan ke barang itu
     const dis = parseDiskon(list[i]);
     if (dis) {
+      status[i] = { jenis: 'diskon' };
       const row = rows.at(-1);
       const antara = list.slice(barisTerakhir + 1, i).every((l) => !l.trim());
       if (row && barisTerakhir >= 0 && antara) {
@@ -642,13 +655,16 @@ export function rowsFromLines(lines, alias = {}) {
       }
       continue;
     }
-    const p = parseLine(list[i]);
+    let p = parseLine(list[i]);
     if (!p) continue;
-    if (isNonItemLine(p.raw)) continue;
+    // "4 x 12.000" bisa terbaca sebagai barang bernama "x": itu baris qty/harga tanpa nama
+    if (!p.error && (p.nama.replace(/[^a-z]/gi, '').length < 2 || RE_UNIT_SAJA.test(p.nama.replace(/[^a-z]/gi, ''))) && parseQtyLine(p.raw)) p = { raw: p.raw, nama: p.raw, qty: null, harga: null, error: 'qty tanpa nama' };
+    if (isNonItemLine(p.raw)) { status[i] = { jenis: 'lain' }; continue; }
     const sebelum = rows.length;
 
     // format dua baris: nama di baris ini, "5 x 3.500 17.500" di baris berikutnya
-    if (p.error && /[a-z]/i.test(p.raw)) {
+    // (baris yang sendirinya baris qty/harga, mis. "2 KG x 14.000", bukan nama)
+    if (p.error && /[a-z]/i.test(p.raw) && !parseQtyLine(p.raw)) {
       let j = i + 1;
       while (j < list.length && !list[j].trim()) j++; // lewati baris kosong
       const next = parseQtyLine(list[j]);
@@ -656,6 +672,8 @@ export function rowsFromLines(lines, alias = {}) {
         const nama = p.raw.trim();
         const beda = next.subtotal != null && !close(next.qty * next.harga, next.subtotal, next.qty);
         push(nama, next.qty, next.harga, beda ? `qty × harga ≠ subtotal di nota (${next.subtotal})` : null, next.subtotal);
+        status[i] = { jenis: 'nama', pasang: j };
+        status[j] = { jenis: 'qty', pasang: i };
         i = j;
         barisTerakhir = j;
         continue;
@@ -664,20 +682,50 @@ export function rowsFromLines(lines, alias = {}) {
     // qty dan harga terbaca tetapi subtotal di nota tidak cocok: tampilkan sebagai peringatan
     if (p.error && p.qty != null && p.harga != null) {
       push(p.nama, p.qty, p.harga, `qty × harga ≠ subtotal di nota (${p.subtotal})`, p.subtotal);
+      status[i] = { jenis: 'satu' };
       barisTerakhir = i;
+      continue;
+    }
+    // baris qty/harga tanpa nama di atasnya
+    if (p.error && parseQtyLine(p.raw)) {
+      const q = parseQtyLine(p.raw);
+      status[i] = { jenis: 'yatim-qty' };
+      if (opsi.yatim) {
+        const beda = q.subtotal != null && !close(q.qty * q.harga, q.subtotal, q.qty);
+        rows.push({ teks: p.raw.trim(), nama: '', qty: String(q.qty), harga: String(q.harga), peringatan: beda ? `qty × harga ≠ subtotal di nota (${q.subtotal})` : 'qty dan harga ini belum punya nama barang' });
+        barisTerakhir = i;
+      }
       continue;
     }
     // baris tak terbaca tetap ditampilkan bila mirip barang: ada huruf, minimal dua angka (qty dan harga),
     // dan salah satunya mirip harga (>= 100). Baris alamat seperti "31. Raya Cibubur 21" tidak lolos.
     if (p.error) {
       const angka = (p.raw.match(/\d[\d.,]*/g) ?? []).map(toPrice);
-      if (!(/[a-z]/i.test(p.raw) && angka.length >= 2 && angka.some((n) => n >= 100))) continue;
+      if (!(/[a-z]/i.test(p.raw) && angka.length >= 2 && angka.some((n) => n >= 100))) {
+        // hanya huruf (nama barang tanpa qty/harga di bawahnya)?
+        if (/[a-z]/i.test(p.raw) && !angka.length && p.raw.replace(/[^a-z]/gi, '').length >= 3) {
+          // sebelum barang pertama dianggap kepala nota (nama toko), bukan barang
+          if (rows.length > 0) {
+            status[i] = { jenis: 'yatim-nama' };
+            if (opsi.yatim) {
+              push(p.raw.trim(), null, null, 'nama ini belum punya qty dan harga');
+              barisTerakhir = i;
+            }
+          } else status[i] = { jenis: 'lain' };
+        } else status[i] = { jenis: 'lain' };
+        continue;
+      }
     }
+    status[i] = { jenis: 'satu' };
     if (p.error) push(p.raw, null, null);
     else push(p.nama, p.qty, p.harga);
     if (rows.length > sebelum) barisTerakhir = i;
   }
-  return rows;
+  return { rows, status };
+}
+
+export function rowsFromLines(lines, alias = {}, opsi = {}) {
+  return rowsFromLinesDetail(lines, alias, opsi).rows;
 }
 
 // Perbandingan item sebelum vs sesudah edit, untuk tampilan revisi.
