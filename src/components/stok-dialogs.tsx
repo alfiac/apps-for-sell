@@ -7,7 +7,7 @@ import { Field, Input } from '@/components/ui/input';
 import { Seg } from '@/components/ui/seg';
 import { Button } from '@/components/ui/button';
 import { detailProduk, parseAngka } from '@/legacy/core.js';
-import { stokDari, useKulak, type Toko } from '@/lib/store';
+import { stokDari, useKulak, type Sebab, type Toko } from '@/lib/store';
 import { angka, rupiah } from '@/lib/utils';
 
 type Buka = { produkId: number | null; tutup: () => void };
@@ -44,6 +44,39 @@ export function PindahDialog({ produkId, tutup }: Buka) {
   );
 }
 
+export function KeluarDialog({ produkId, tutup }: Buka) {
+  const db = useKulak((s) => s.db);
+  const keluar = useKulak((s) => s.keluar);
+  const [toko, setToko] = useState<Toko | null>(null);
+  const [sebab, setSebab] = useState<Sebab>('rusak');
+  const s = produkId != null ? stokDari(db, produkId) : { A: 0, B: 0 };
+  const asal: Toko = toko ?? (s.A >= s.B ? 'A' : 'B');
+  const p = produkId != null ? db.produk[produkId] : null;
+  const reset = () => { setToko(null); setSebab('rusak'); };
+  return (
+    <FormDialog
+      open={produkId != null}
+      onOpenChange={(v) => { if (!v) { reset(); tutup(); } }}
+      title={`Barang rusak / hilang: ${p?.nama ?? ''}`}
+      description={`Stok sekarang: Toko A ${angka(s.A)} · Toko B ${angka(s.B)}. Stok berkurang sebesar jumlah ini.`}
+      submitLabel="Kurangi stok"
+      onSubmit={(fd) => {
+        const qty = parseAngka(String(fd.get('qty') ?? ''), { desimal: true });
+        if (!Number.isFinite(qty) || qty <= 0) throw new Error('Isi jumlah yang berkurang (lebih dari 0).');
+        if (qty > s[asal] && !confirm(`Stok tercatat di Toko ${asal} hanya ${angka(s[asal])}. Tetap kurangi ${angka(qty)}? Stok akan minus.`)) throw new Error('Dibatalkan.');
+        keluar(produkId!, asal, qty, sebab, String(fd.get('alasan') ?? ''));
+        toast.success(`${angka(qty)} ${p?.nama} dikurangi dari Toko ${asal} (${sebab}).`);
+        reset();
+      }}
+    >
+      <Field label="Toko"><Seg label="Toko" value={asal} onChange={setToko} options={[{ value: 'A', label: 'Toko A' }, { value: 'B', label: 'Toko B' }]} /></Field>
+      <Field label="Sebab"><Seg<Sebab> label="Sebab" value={sebab} onChange={setSebab} options={[{ value: 'rusak', label: 'Rusak' }, { value: 'hilang', label: 'Hilang' }, { value: 'lainnya', label: 'Lainnya' }]} /></Field>
+      <Field label="Jumlah"><Input name="qty" inputMode="decimal" autoFocus required /></Field>
+      <Field label="Catatan (boleh kosong)"><Input name="alasan" placeholder="mis. kemasan bocor, kadaluarsa" /></Field>
+    </FormDialog>
+  );
+}
+
 export function OpnameDialog({ produkId, tutup }: Buka) {
   const db = useKulak((s) => s.db);
   const opname = useKulak((s) => s.opname);
@@ -75,7 +108,7 @@ export function OpnameDialog({ produkId, tutup }: Buka) {
   );
 }
 
-export function DetailProdukDialog({ produkId, tutup, onPindah, onOpname }: Buka & { onPindah: (id: number) => void; onOpname: (id: number) => void }) {
+export function DetailProdukDialog({ produkId, tutup, onPindah, onOpname, onKeluar }: Buka & { onPindah: (id: number) => void; onOpname: (id: number) => void; onKeluar: (id: number) => void }) {
   const db = useKulak((s) => s.db);
   const setBatas = useKulak((s) => s.setBatas);
   const p = produkId != null ? db.produk[produkId] : null;
@@ -124,6 +157,7 @@ export function DetailProdukDialog({ produkId, tutup, onPindah, onOpname }: Buka
       <div className="flex gap-2">
         <Button type="button" size="sm" variant="outline" onClick={() => { const id = produkId!; tutup(); onPindah(id); }}>Pindah stok</Button>
         <Button type="button" size="sm" variant="outline" onClick={() => { const id = produkId!; tutup(); onOpname(id); }}>Sesuaikan stok</Button>
+        <Button type="button" size="sm" variant="outline" onClick={() => { const id = produkId!; tutup(); onKeluar(id); }}>Rusak / hilang</Button>
       </div>
     </FormDialog>
   );

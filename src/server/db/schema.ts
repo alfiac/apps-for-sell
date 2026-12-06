@@ -166,7 +166,7 @@ export const stokMutasi = pgTable(
   (t) => [
     check(
       'stok_mutasi_jenis_check',
-      sql`${t.jenis} IN ('saldo_awal', 'pembelian', 'edit', 'opname', 'pindah', 'hapus')`,
+      sql`${t.jenis} IN ('saldo_awal', 'pembelian', 'edit', 'opname', 'pindah', 'hapus', 'keluar')`,
     ),
     index('stok_mutasi_produk_idx').on(t.produkId, t.dibuatPada),
     index('stok_mutasi_waktu_idx').on(t.dibuatPada),
@@ -192,6 +192,26 @@ export const stokPindah = pgTable(
   ],
 );
 
+export const stokKeluar = pgTable(
+  'stok_keluar',
+  {
+    id: idBigserial(),
+    clientId: text('client_id').notNull().unique(),
+    produkId: bigint('produk_id', { mode: 'number' }).notNull().references(() => produk.id, { onDelete: 'cascade' }),
+    tokoKode: text('toko_kode').notNull().references(() => toko.kode),
+    qty: qty('qty').notNull(),
+    sebab: text('sebab').notNull(),
+    alasan: text('alasan').notNull().default(''),
+    dibuatPada: dibuatPada(),
+  },
+  (t) => [
+    check('stok_keluar_qty_check', sql`${t.qty} > 0`),
+    check('stok_keluar_sebab_check', sql`${t.sebab} IN ('rusak', 'hilang', 'lainnya')`),
+    index('stok_keluar_waktu_idx').on(t.dibuatPada),
+    index('stok_keluar_produk_idx').on(t.produkId),
+  ],
+);
+
 export const masterLog = pgTable('master_log', {
   id: idBigserial(),
   aksi: text('aksi').notNull(),
@@ -212,6 +232,7 @@ export const schema = {
   aliasProduk,
   stokMutasi,
   stokPindah,
+  stokKeluar,
   masterLog,
 };
 

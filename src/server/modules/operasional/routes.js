@@ -9,5 +9,6 @@ export const rute = [
   { method: 'GET', path: 'pembelian/revisi', handle: (r, h) => h.getRevisiHandler(r) },
   { method: 'POST', path: 'opname', handle: (r, h) => h.postOpname(r) },
   { method: 'POST', path: 'pindah', handle: (r, h) => h.postPindah(r) },
+  { method: 'POST', path: 'keluar', handle: (r, h) => h.postKeluar(r) },
   { method: 'POST', path: 'batas', handle: (r, h) => h.postBatas(r) },
 ];

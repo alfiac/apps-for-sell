@@ -414,3 +414,36 @@ export async function batalkanPembelian(q, v) {
   if (Number(r.sudah_batal) === 1) return { id: v.pembelianId, duplikat: true };
   return { notFound: true };
 }
+
+// ---------- Barang rusak / hilang ----------
+// Satu statement: catat pengeluaran (client_id unik), kurangi stok toko itu, tulis mutasi jenis 'keluar'.
+const KELUAR_SQL = `
+WITH prod AS (
+  SELECT id FROM produk WHERE key = $2
+),
+kel AS (
+  INSERT INTO stok_keluar (client_id, produk_id, toko_kode, qty, sebab, alasan)
+  SELECT $1, prod.id, $3, $4, $5, $6 FROM prod
+  ON CONFLICT (client_id) DO NOTHING
+  RETURNING id, produk_id
+),
+st AS (
+  INSERT INTO stok (produk_id, toko_kode, qty)
+  SELECT kel.produk_id, $3, -($4::numeric) FROM kel
+  ON CONFLICT (produk_id, toko_kode) DO UPDATE SET qty = stok.qty + EXCLUDED.qty, diubah_pada = now()
+  RETURNING produk_id
+),
+mut AS (
+  INSERT INTO stok_mutasi (produk_id, toko_kode, delta, jenis, ref_id)
+  SELECT kel.produk_id, $3, -($4::numeric), 'keluar', kel.id FROM kel
+  RETURNING id
+)
+SELECT (SELECT count(*) FROM prod) AS ada_produk, (SELECT id FROM kel) AS keluar_id
+`;
+
+export async function saveKeluar(q, v) {
+  const r = (await q(KELUAR_SQL, [v.clientId, v.key, v.tokoKode, v.qty, v.sebab, v.alasan]))[0];
+  if (Number(r.ada_produk) === 0) return { notFound: true };
+  if (r.keluar_id == null) return { duplikat: true };
+  return { id: Number(r.keluar_id), duplikat: false };
+}

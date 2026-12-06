@@ -721,6 +721,35 @@ export function applyPindah(db, produkId, dari, ke, qty) {
   return row;
 }
 
+// ---------- Barang rusak / hilang ----------
+export const SEBAB_KELUAR = ['rusak', 'hilang', 'lainnya'];
+
+export function buildKeluarPayload({ clientId, nama, tokoKode, qty, sebab, alasan }) {
+  return { type: 'keluar', clientId, nama: String(nama).trim(), tokoKode, qty, sebab, alasan: String(alasan ?? '').trim() };
+}
+
+export function validateKeluarPayload(body) {
+  if (!body || typeof body !== 'object') return fail('Body harus JSON.');
+  const { clientId, nama, tokoKode, qty, sebab, alasan } = body;
+  if (typeof clientId !== 'string' || clientId.length < 8 || clientId.length > 100) return fail('clientId tidak valid.');
+  const n = String(nama ?? '').trim();
+  if (!n || n.length > 200) return fail('Nama produk tidak valid.');
+  if (!TOKO_KODE.includes(tokoKode)) return fail('Toko harus A atau B.');
+  const q = Number(qty);
+  if (!Number.isFinite(q) || q <= 0) return fail('Jumlah harus lebih dari 0.');
+  if (!SEBAB_KELUAR.includes(sebab)) return fail('Sebab harus rusak, hilang, atau lainnya.');
+  return { ok: true, value: { clientId, nama: n, key: normKey(n), tokoKode, qty: q, sebab, alasan: String(alasan ?? '').trim().slice(0, 500) } };
+}
+
+// Terapkan di HP: kurangi stok toko itu.
+export function applyKeluar(db, produkId, tokoKode, qty) {
+  if (!TOKO_KODE.includes(tokoKode)) throw new Error('Toko harus A atau B.');
+  if (!Number.isFinite(qty) || qty <= 0) throw new Error('Jumlah harus lebih dari 0.');
+  const row = ensureStok(db, produkId);
+  row[tokoKode] -= qty;
+  return row;
+}
+
 // ---------- Peringatan harga beli naik ----------
 // Bandingkan harga di nota dengan harga beli terakhir produk itu. batasPersen 0 = mati.
 // kecualiId: pembelian yang sedang diedit tidak dihitung sebagai pembanding.

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Chip, Seg } from '@/components/ui/seg';
 import { ConfirmDialog } from '@/components/confirm-dialog';
-import { DetailProdukDialog, OpnameDialog, PindahDialog } from '@/components/stok-dialogs';
+import { DetailProdukDialog, KeluarDialog, OpnameDialog, PindahDialog } from '@/components/stok-dialogs';
 import { RevisiPanel } from '@/components/revisi';
 import { TombolFoto } from '@/components/foto-nota';
 import { normKey } from '@/legacy/core.js';
@@ -16,7 +16,7 @@ import { useNota } from '@/lib/nota';
 import { fotoDari, stokDari, useKulak, type Outbox, type Pembelian } from '@/lib/store';
 import { angka, cn, rupiah } from '@/lib/utils';
 
-const LABEL: Record<string, string> = { pembelian: 'Pembelian', edit: 'Edit pembelian', opname: 'Penyesuaian stok', foto: 'Foto susulan', pindah: 'Pindah stok', batas: 'Batas minimum', batal: 'Pembatalan' };
+const LABEL: Record<string, string> = { pembelian: 'Pembelian', edit: 'Edit pembelian', opname: 'Penyesuaian stok', foto: 'Foto susulan', pindah: 'Pindah stok', batas: 'Batas minimum', batal: 'Pembatalan', keluar: 'Rusak / hilang' };
 function infoAntrean(o: Outbox) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const x = o as Record<string, any>;
@@ -25,6 +25,7 @@ function infoAntrean(o: Outbox) {
     case 'opname': return `${x.nama} · Toko ${x.tokoKode} → ${angka(x.qtyBaru)}`;
     case 'batal': return `Pembelian #${x.pembelianId} · ${x.alasan}`;
     case 'batas': return `${x.nama} · A ${x.minA ?? '-'} · B ${x.minB ?? '-'}`;
+    case 'keluar': return `${x.nama} · ${angka(x.qty)} ${x.sebab} di Toko ${x.tokoKode}`;
     case 'pindah': return `${x.nama} · ${angka(x.qty)} dari Toko ${x.dari} ke Toko ${x.ke}`;
     default: {
       const f = x.fotoIds?.length || (x.fotoId ? 1 : 0);
@@ -45,6 +46,7 @@ export default function Stok() {
   const [arsip, setArsip] = useState(false);
   const [detail, setDetail] = useState<number | null>(null);
   const [pindah, setPindah] = useState<number | null>(null);
+  const [keluar, setKeluar] = useState<number | null>(null);
   const [opname, setOpname] = useState<number | null>(null);
   const [batal, setBatal] = useState<Pembelian | null>(null);
   const [revisi, setRevisi] = useState<number | null>(null);
@@ -160,8 +162,9 @@ export default function Stok() {
         </ul>
       </Card>
 
-      <DetailProdukDialog produkId={detail} tutup={() => setDetail(null)} onPindah={setPindah} onOpname={setOpname} />
+      <DetailProdukDialog produkId={detail} tutup={() => setDetail(null)} onPindah={setPindah} onOpname={setOpname} onKeluar={setKeluar} />
       <PindahDialog produkId={pindah} tutup={() => setPindah(null)} />
+      <KeluarDialog produkId={keluar} tutup={() => setKeluar(null)} />
       <OpnameDialog produkId={opname} tutup={() => setOpname(null)} />
       <ConfirmDialog
         open={Boolean(batal)}

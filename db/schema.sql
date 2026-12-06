@@ -184,3 +184,21 @@ CREATE TABLE IF NOT EXISTS pembelian_batal (
   alasan       text NOT NULL,
   dibuat_pada  timestamptz NOT NULL DEFAULT now()
 );
+
+-- ---------- v0.12: barang rusak / hilang (stok berkurang di luar opname) ----------
+ALTER TABLE stok_mutasi DROP CONSTRAINT IF EXISTS stok_mutasi_jenis_check;
+ALTER TABLE stok_mutasi ADD CONSTRAINT stok_mutasi_jenis_check
+  CHECK (jenis IN ('saldo_awal', 'pembelian', 'edit', 'opname', 'pindah', 'hapus', 'keluar'));
+
+CREATE TABLE IF NOT EXISTS stok_keluar (
+  id          bigserial PRIMARY KEY,
+  client_id   text NOT NULL UNIQUE,
+  produk_id   bigint NOT NULL REFERENCES produk(id) ON DELETE CASCADE,
+  toko_kode   text NOT NULL REFERENCES toko(kode),
+  qty         numeric(14,3) NOT NULL CHECK (qty > 0),
+  sebab       text NOT NULL CHECK (sebab IN ('rusak', 'hilang', 'lainnya')),
+  alasan      text NOT NULL DEFAULT '',
+  dibuat_pada timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS stok_keluar_waktu_idx ON stok_keluar (dibuat_pada DESC);
+CREATE INDEX IF NOT EXISTS stok_keluar_produk_idx ON stok_keluar (produk_id);

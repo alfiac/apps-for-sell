@@ -3,7 +3,7 @@
 // data tetap dikirim dan fotonya masuk antrean "foto susulan" (tetap tersimpan di HP sampai terkirim).
 import { fromServerState } from './core.js';
 
-const ENDPOINT = { pembelian: '/api/pembelian', edit: '/api/pembelian-edit', opname: '/api/opname', pindah: '/api/pindah', batas: '/api/batas', batal: '/api/pembelian-batal' };
+const ENDPOINT = { pembelian: '/api/pembelian', edit: '/api/pembelian-edit', opname: '/api/opname', pindah: '/api/pindah', keluar: '/api/keluar', batas: '/api/batas', batal: '/api/pembelian-batal' };
 
 // deps: { getDb, setDb, saveDb, fotoGet, fotoDel, fetch, token, onStatus }
 export async function syncNow(deps) {

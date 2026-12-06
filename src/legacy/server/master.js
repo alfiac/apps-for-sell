@@ -123,6 +123,14 @@ export const TABLES = {
     cari: ['produk', 'alasan'],
     urut: 'id DESC',
   },
+  stok_keluar: {
+    label: 'Barang rusak / hilang',
+    from: `SELECT s.id, to_char(s.dibuat_pada AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS waktu,
+             p.nama AS produk, s.toko_kode, s.qty, s.sebab, s.alasan
+           FROM stok_keluar s JOIN produk p ON p.id = s.produk_id`,
+    cari: ['produk', 'sebab', 'alasan'],
+    urut: 'id DESC',
+  },
   master_log: {
     label: 'Log master',
     from: `SELECT id, aksi, detail::text AS detail,
@@ -174,6 +182,8 @@ export async function mergeProduk(q, tx, sourceId, targetId) {
       ON CONFLICT (produk_id, toko_kode) DO UPDATE SET qty = stok.qty + EXCLUDED.qty, diubah_pada = now()`, [s, t]],
     ['UPDATE stok_mutasi SET produk_id = $2 WHERE produk_id = $1', [s, t]],
     ['UPDATE stok_opname SET produk_id = $2 WHERE produk_id = $1', [s, t]],
+    ['UPDATE stok_keluar SET produk_id = $2 WHERE produk_id = $1', [s, t]],
+    ['UPDATE stok_pindah SET produk_id = $2 WHERE produk_id = $1', [s, t]],
     ['DELETE FROM produk WHERE id = $1', [s]],
     ["INSERT INTO master_log (aksi, detail) VALUES ('gabung_produk', $1::jsonb)", [detail]],
   ]);
@@ -196,7 +206,7 @@ export async function setAktif(q, tx, produkId, aktif) {
 // Tabel toko dan versi skema tetap; nomor id mulai lagi dari 1.
 export async function kosongkanData(tx) {
   await tx([
-    [`TRUNCATE pembelian_item, pembelian_revisi, pembelian_batal, pembelian, stok_mutasi, stok_opname, stok_pindah, stok,
+    [`TRUNCATE pembelian_item, pembelian_revisi, pembelian_batal, pembelian, stok_mutasi, stok_opname, stok_pindah, stok_keluar, stok,
               alias_produk, produk, supplier, master_log RESTART IDENTITY CASCADE`, []],
     ["INSERT INTO master_log (aksi, detail) VALUES ('kosongkan_data', '{}'::jsonb)", []],
   ]);

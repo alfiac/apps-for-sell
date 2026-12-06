@@ -30,7 +30,7 @@ Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 - [x] Detail produk: riwayat beli, harga terakhir, harga rata-rata
 - [x] Batas stok minimum per produk per toko + daftar "Perlu kulak" (juga di Beranda)
 - [ ] Barang keluar / penjualan (stok berkurang karena terjual)
-- [ ] Barang rusak / hilang (pengurangan dengan alasan, terpisah dari opname)
+- [x] Barang rusak / hilang (pengurangan dengan sebab, terpisah dari opname; dari detail produk)
 - [ ] Satuan dan isi per kemasan (1 dus = 40 bks) dengan konversi otomatis
 - [ ] Kartu stok per produk (mutasi berurutan dengan saldo berjalan)
 - [ ] Stok per tanggal (memakai tanggal efektif di buku mutasi)
@@ -41,7 +41,7 @@ Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 - [x] Master data berpassword: semua tabel, cari, halaman, CSV
 - [x] Unduh CSV laporan pengeluaran
 - [x] Nilai stok (aset) per toko: qty × harga beli terakhir atau rata-rata
-- [ ] Peringatan kenaikan harga beli di atas batas tertentu
+- [x] Peringatan kenaikan harga beli di atas batas tertentu
 - [ ] Ringkasan bulanan otomatis (PDF/WhatsApp)
 - [ ] Aset non-stok (rak, kulkas, timbangan): daftar, nilai, penyusutan sederhana
 
@@ -56,6 +56,6 @@ Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 
 ## 5. Nanti (setelah fitur di atas matang)
 
-- [ ] Pindah ke framework (Vite + Preact/React, TypeScript); logika inti, SQL, dan test dipakai ulang
+- [x] Pindah ke framework (Vite + React, TypeScript) di cabang feat/framework-react; logika inti, SQL, dan test dipakai ulang
 - [ ] Pisahkan menjadi aplikasi sendiri bila modul aset/penjualan tumbuh besar
 - [ ] Database simulasi untuk link preview Vercel (Preview memakai branch Neon)

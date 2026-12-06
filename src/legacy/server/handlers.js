@@ -1,5 +1,5 @@
-import { validatePayload, validateEditPayload, validateOpnamePayload, validatePindahPayload, validateBatasPayload, validateBatalPayload } from '../core.js';
-import { savePembelian, getState, editPembelian, saveOpname, getRevisi, getLaporan, savePindah, setBatas, batalkanPembelian } from './repo.js';
+import { validatePayload, validateEditPayload, validateOpnamePayload, validatePindahPayload, validateKeluarPayload, validateBatasPayload, validateBatalPayload } from '../core.js';
+import { savePembelian, getState, editPembelian, saveOpname, getRevisi, getLaporan, savePindah, saveKeluar, setBatas, batalkanPembelian } from './repo.js';
 import { json, checkToken, serverError } from './http.js';
 import { makeMasterToken, verifyMasterToken, checkPassword, listTable, mergeProduk, setAktif, kosongkanData, TABLES } from './master.js';
 
@@ -165,6 +165,23 @@ export function makeHandlers(deps) {
     }
   }
 
+  // POST /api/keluar { clientId, nama, tokoKode, qty, sebab, alasan }: barang rusak / hilang
+  async function postKeluar(request) {
+    const denied = checkToken(request, env);
+    if (denied) return denied;
+    const body = await request.json().catch(() => undefined);
+    if (body === undefined) return json({ error: 'Body harus JSON.' }, 400);
+    const v = validateKeluarPayload(body);
+    if (!v.ok) return json({ error: v.error }, 400);
+    try {
+      const r = await saveKeluar(await db(), v.value);
+      if (r.notFound) return json({ error: 'Produk belum ada di server.' }, 400);
+      return json(r, r.duplikat ? 200 : 201);
+    } catch (err) {
+      return serverError(err);
+    }
+  }
+
   // POST /api/batas { clientId, nama, minA, minB }: batas stok minimum per toko (null = tanpa batas)
   async function postBatas(request) {
     const denied = checkToken(request, env);
@@ -319,6 +336,6 @@ export function makeHandlers(deps) {
 
   return {
     getStateHandler, postPembelian, postFoto, postEdit, postOpname, getRevisiHandler, healthHandler,
-    postMasterLogin, getMasterTable, postMasterAction, getLaporanHandler, postFotoSusulan, getFotoLihat, postPindah, postBatas, postBatal,
+    postMasterLogin, getMasterTable, postMasterAction, getLaporanHandler, postFotoSusulan, getFotoLihat, postPindah, postKeluar, postBatas, postBatal,
   };
 }

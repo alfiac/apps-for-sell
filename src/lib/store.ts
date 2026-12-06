@@ -3,8 +3,8 @@
 // - setiap aksi mengubah db lokal dulu, masuk antrean, lalu sinkron (sync.js lama) bila online
 import { create } from 'zustand';
 import {
-  emptyDb, ensureStok, normKey, applyPurchase, applyEdit, applyOpname, applyPindah, applyBatal,
-  buildPayload, buildEditPayload, buildOpnamePayload, buildPindahPayload, buildBatasPayload, buildBatalPayload,
+  emptyDb, ensureStok, normKey, applyPurchase, applyEdit, applyOpname, applyPindah, applyKeluar, applyBatal,
+  buildPayload, buildEditPayload, buildOpnamePayload, buildPindahPayload, buildKeluarPayload, buildBatasPayload, buildBatalPayload,
 } from '@/legacy/core.js';
 import { syncNow } from '@/legacy/sync.js';
 import { fotoDel, fotoGet } from '@/lib/idb';
@@ -12,6 +12,7 @@ import { getToken, kunciData, modeHeaders } from '@/lib/api';
 import { hariIni, idBaru } from '@/lib/utils';
 
 export type Toko = 'A' | 'B';
+export type Sebab = 'rusak' | 'hilang' | 'lainnya';
 export type Item = { produkId?: number; nama: string; teks?: string; qty: number; harga: number };
 export type Pembelian = {
   id: number; clientId: string | null; tanggal: string; supplier: string; tokoSimpan: Toko; total: number;
@@ -67,6 +68,7 @@ type State = {
   batalkan: (rec: Pembelian, alasan: string) => Promise<void>;
   opname: (produkId: number, toko: Toko, qtyBaru: number, alasan: string) => void;
   pindah: (produkId: number, dari: Toko, qty: number, alasan: string) => void;
+  keluar: (produkId: number, toko: Toko, qty: number, sebab: Sebab, alasan: string) => void;
   setBatas: (produkId: number, minA: number | null, minB: number | null) => void;
   kosongkanLokal: () => void;
 };
@@ -207,6 +209,15 @@ export const useKulak = create<State>((set, get) => {
         const p = db.produk[produkId];
         applyPindah(db, produkId, dari, ke, qty);
         db.outbox.push(buildPindahPayload({ clientId: idBaru(), nama: p.nama, dari, ke, qty, alasan }));
+      });
+      void get().runSync();
+    },
+
+    keluar: (produkId, toko, qty, sebab, alasan) => {
+      ubah((db) => {
+        const p = db.produk[produkId];
+        applyKeluar(db, produkId, toko, qty);
+        db.outbox.push(buildKeluarPayload({ clientId: idBaru(), nama: p.nama, tokoKode: toko, qty, sebab, alasan }));
       });
       void get().runSync();
     },
