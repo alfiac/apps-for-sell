@@ -11,19 +11,11 @@ import { Chip, Seg } from '@/components/ui/seg';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { GambarFoto } from '@/components/foto-nota';
 import { bestMatch, cariSelisih, cekHarga, normKey, parseAngka, peringatanNota, summarizeRows, validateRow } from '@/legacy/core.js';
+import type { CekHargaHasil as CekHarga, SaranSelisih } from '@/legacy/core.js';
 import { bacaBatasNaik } from '@/lib/tampilan';
 import { useNota, type Row } from '@/lib/nota';
 import { produkAktif, useKulak, type InputNota, type Item, type Toko } from '@/lib/store';
 import { angka, cn, hariIni, rupiah } from '@/lib/utils';
-
-type Ubah = { dari: number; persen: number } | null;
-type CekHarga = {
-  terakhir: number | null;
-  termurah: { harga: number; supplier: string; tanggal: string } | null;
-  naik: Ubah; turun: Ubah;
-  salahBaca: { saran: number | null } | null;
-};
-type SaranSelisih = { jenis: 'qty' | 'harga' | 'dobel' | 'terlewat'; i?: number; nilai?: number; teks: string };
 
 // Peringatan harga untuk dialog "Periksa dulu" sebelum simpan
 function teksHarga(nama: string, c: CekHarga, harga: number): string | null {
@@ -79,7 +71,7 @@ export default function Nota() {
 
   const isEdit = editor.mode === 'edit';
   const rec = isEdit ? db.pembelian.find((r) => r.id === editor.recId) : null;
-  const s = summarizeRows(editor.rows, editor.totalNota) as { total: number; selisih: number | null; errors: number; totalNota: number | null };
+  const s = summarizeRows(editor.rows, editor.totalNota);
   const kosong = editor.rows.length === 0;
   const cekRow = (row: Row): CekHarga => {
     const p = produkPerKey.get(normKey(row.nama));
@@ -87,17 +79,17 @@ export default function Nota() {
     const kunci = `${p?.id ?? '-'}|${harga}`;
     let c = cacheHarga.get(kunci);
     if (!c) {
-      c = cekHarga(db.pembelian, p, harga, { batasPersen: batasNaik, kecualiId: recId }) as CekHarga;
+      c = cekHarga(db.pembelian, p, harga, { batasPersen: batasNaik, kecualiId: recId });
       cacheHarga.set(kunci, c);
     }
     return c;
   };
   const miripDengan = (nama: string) => {
-    if (!cacheMirip.has(nama)) cacheMirip.set(nama, bestMatch(nama, produkList) as { nama: string } | null);
+    if (!cacheMirip.has(nama)) cacheMirip.set(nama, bestMatch(nama, produkList));
     return cacheMirip.get(nama)!;
   };
   // saran untuk selisih total nota (hanya bila semua baris sudah benar, supaya tidak menebak dari baris rusak)
-  const saranSelisih = s.errors === 0 && s.selisih != null ? (cariSelisih(editor.rows, s.selisih) as SaranSelisih[]) : [];
+  const saranSelisih = s.errors === 0 && s.selisih != null ? cariSelisih(editor.rows, s.selisih) : [];
   const terapkanSaran = (x: SaranSelisih) => {
     if (x.i == null) return;
     if (x.jenis === 'qty') setRow(x.i, { qty: String(x.nilai) }, true);
@@ -130,7 +122,7 @@ export default function Nota() {
       }
     };
     // peringatan: tanggal mundur / masa depan, dan produk yang sudah di-opname setelah tanggal nota
-    const peringatan = peringatanNota({ tanggal: input.tanggal, toko: input.tokoSimpan, items }, db.opname, hariIni()) as string[];
+    const peringatan = peringatanNota({ tanggal: input.tanggal, toko: input.tokoSimpan, items }, db.opname, hariIni());
     editor!.rows.forEach((row, i) => { const t = teksHarga(items[i].nama, cekRow(row), items[i].harga); if (t) peringatan.push(t); });
     if (s.selisih != null && Math.abs(s.selisih) >= 1) peringatan.push(`Total hitungan beda ${rupiah(Math.abs(s.selisih))} dari total di nota.`);
     if (peringatan.length) setCek({ peringatan, lanjut: jalankan });
@@ -167,7 +159,7 @@ export default function Nota() {
       <Card title={`Barang (${editor.rows.length})`}>
         <ol className="flex flex-col gap-3">
           {editor.rows.map((row, i) => {
-            const err = validateRow(row) as Partial<Record<'nama' | 'qty' | 'harga', string>>;
+            const err = validateRow(row);
             const first = err.nama ?? err.qty ?? err.harga;
             const lama = produkPerKey.has(normKey(row.nama));
             const saran = !err.nama && !lama ? miripDengan(row.nama) : null;

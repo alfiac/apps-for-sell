@@ -16,17 +16,10 @@ const tglPendek = (s: string) => `${Number(s.slice(8, 10))} ${BULAN[Number(s.sli
 const blnPendek = (s: string) => `${BULAN[Number(s.slice(5, 7)) - 1]} ${s.slice(2, 4)}`;
 type Periode = '7-hari' | 'bulan-ini' | 'bulan-lalu' | '3-bulan' | 'tahun-ini' | 'semua';
 
-type Rekap = {
-  dari: string | null; sampai: string | null; total: number; jumlahNota: number; rataPerNota: number;
-  perHari: { tanggal: string; total: number }[]; perBulan: { bulan: string; total: number }[]; perToko: { A: number; B: number };
-  perSupplier: { nama: string; nota: number; total: number }[]; produkTerbesar: { nama: string; qty: number; total: number }[];
-  perubahanHarga: { nama: string; awal: number; akhir: number; selisih: number; persen: number }[];
-};
-
 export default function Laporan() {
   const [periode, setPeriode] = useState<Periode>('bulan-ini');
   const lokal = useKulak((s) => s.db.pembelian);
-  const { dari, sampai } = rentangPeriode(periode, hariIni()) as { dari: string | null; sampai: string | null };
+  const { dari, sampai } = rentangPeriode(periode, hariIni());
   // data dari server; saat offline memakai data di HP (maksimal 200 nota terbaru)
   const q = useQuery({
     queryKey: ['laporan', getMode(), dari, sampai],
@@ -38,7 +31,7 @@ export default function Laporan() {
     },
   });
   const data = q.data ?? (q.isError ? lokal : null);
-  const r = data ? (rekapPengeluaran(data, dari, sampai) as Rekap) : null;
+  const r = data ? rekapPengeluaran(data, dari, sampai) : null;
   const rentang = r?.dari ? `${tglPendek(r.dari)} – ${tglPendek(r.sampai!)} ${r.sampai!.slice(0, 4)}` : 'Semua waktu';
 
   function csv() {

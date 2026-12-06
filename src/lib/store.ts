@@ -245,5 +245,5 @@ export const useKulak = create<State>((set, get) => {
 // Hook bantu
 export const produkAktif = (db: Db) => Object.values(db.produk).filter((p) => p.aktif !== false);
 export const fotoDari = (rec: Pembelian) => (rec.fotoUrls?.length ? rec.fotoUrls : rec.fotoUrl ? [rec.fotoUrl] : []);
-export const stokDari = (db: Db, id: number) => ensureStok(db, id) as { A: number; B: number };
+export const stokDari = (db: Db, id: number) => ensureStok(db, id);
 export { hariIni };

@@ -43,7 +43,8 @@ src/
     router.js                     /api/<modul>/<path>; path lama tetap dilayani
     modules/                      system · master · scanner · operasional · laporan
     dev-db.js                     PGlite + foto lokal untuk npm run dev
-  legacy/                         logika lama yang teruji (core.js, sync.js, server/*), dipakai ulang
+  legacy/                         logika lama yang teruji (core.js, sync.js, server/*), dipakai ulang;
+                                  core.d.ts berisi tipe lengkapnya (BarisNota, CekHargaHasil, Rekap, Payload*, Hasil<T>)
 public/                           icons, contoh nota (samples), manifest
 ```
 
