@@ -70,5 +70,6 @@ Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 
 - [x] Pindah ke framework (Vite + React, TypeScript) di cabang feat/framework-react; logika inti, SQL, dan test dipakai ulang
 - [x] Optimasi framework: render ulang tepat sasaran (store membuat referensi baru), cache cek harga per baris nota, status OCR terpisah, perapian foto dimuat saat memotret, library dipisah per chunk (6 Des 2026)
+- [x] Kerapian tipe: `core.d.ts` tidak lagi `any` (tipe baris nota, cek harga, saran selisih, laporan, payload, hasil validasi); cast di halaman dibuang; tes untuk fungsi core yang belum teruji dan tes tipe `tests/core-tipe.test.ts` (7 Des 2026)
 - [ ] Pisahkan menjadi aplikasi sendiri bila modul aset/penjualan tumbuh besar
 - [ ] Database simulasi untuk link preview Vercel (Preview memakai branch Neon)

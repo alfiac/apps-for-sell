@@ -2,6 +2,7 @@
 // Dipindah dari app.js versi lama. Disimpan di memori (Zustand) supaya tidak hilang saat pindah halaman.
 import { create } from 'zustand';
 import { barisTumpangTindih, detectTotal, rowsFromLines, rowsFromLinesDetail } from '@/legacy/core.js';
+import type { BarisNota, StatusBarisNota } from '@/legacy/core.js';
 import { fotoDel, fotoPut, siapkanFoto } from '@/lib/idb';
 import { hariIni, idBaru } from '@/lib/utils';
 import type { Pembelian, Toko } from '@/lib/store';
@@ -17,7 +18,8 @@ export type Halaman = {
   ocr: { width: number; height: number; text: string; lines: BarisOcr[] } | null;
   gt: { text: string; abaikan: boolean; dup?: boolean; gabung?: boolean }[];
 };
-export type Row = { teks: string; nama: string; qty: string; harga: string; peringatan?: string; saranHarga?: string; saranQty?: string; diskon?: string };
+/** Baris tabel nota (angka masih teks). Bentuknya sama dengan hasil parser rowsFromLines. */
+export type Row = BarisNota;
 export type Editor = {
   mode: 'baru' | 'edit'; recId: number | null; rows: Row[]; supplier: string; tanggal: string; toko: Toko;
   totalNota: string; alasan: string; fotoUrls?: string[];
@@ -64,11 +66,11 @@ export function barisPakai(halaman: Halaman[]): BarisPakai[] {
   return out;
 }
 
-export type StatusBaris = { jenis: 'satu' | 'nama' | 'qty' | 'yatim-nama' | 'yatim-qty' | 'diskon' | 'lain'; pasang?: number };
+export type StatusBaris = StatusBarisNota;
 // Status pasangan per baris foto: kunci "hi:i". Dibangun dari parser yang sama dengan tabel nota.
 export function pasanganFoto(halaman: Halaman[]): Map<string, StatusBaris> {
   const pakai = barisPakai(halaman);
-  const { status } = rowsFromLinesDetail(pakai.map((b) => b.teks), {}, { yatim: true }) as { status: (StatusBaris | null)[] };
+  const { status } = rowsFromLinesDetail(pakai.map((b) => b.teks), {}, { yatim: true });
   const peta = new Map<string, StatusBaris>();
   status.forEach((st, k) => {
     if (!st) return;
@@ -189,7 +191,7 @@ export const useNota = create<State>((set, get) => ({
   bukaBaru: (alias) => {
     const lines = get().notaLines();
     // dari foto: baris yatim (nama tanpa harga, harga tanpa nama) tetap masuk tabel bertanda merah, dibetulkan di sana
-    const rows = rowsFromLines(lines, alias, { yatim: adaOcr(get().halaman) }) as Row[];
+    const rows = rowsFromLines(lines, alias, { yatim: adaOcr(get().halaman) });
     const total = detectTotal(lines);
     set({ editor: { mode: 'baru', recId: null, rows: rows.length ? rows : [barisKosong()], supplier: '', tanggal: hariIni(), toko: 'A', totalNota: total ? String(total) : '', alasan: '' } });
   },

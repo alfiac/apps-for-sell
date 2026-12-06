@@ -91,7 +91,7 @@ export function KartuStokDialog({ produkId, tutup }: Buka) {
     enabled: produkId != null && Boolean(p),
     queryFn: async () => (await api<{ mutasi: MutasiKartu[]; terpotong: boolean }>(`operasional/kartu-stok?nama=${encodeURIComponent(p!.nama)}`)),
   });
-  const baris = q.data ? (kartuStok(q.data.mutasi) as (MutasiKartu & { saldoA: number; saldoB: number; saldo: number })[]) : [];
+  const baris = q.data ? kartuStok<MutasiKartu>(q.data.mutasi) : [];
   return (
     <Dialog open={produkId != null} onOpenChange={(v) => !v && tutup()} title={`Kartu stok: ${p?.nama ?? ''}`} description="Setiap perubahan stok, urut waktu, dengan saldo sesudahnya." sheet>
       {q.isPending ? <p className="text-sm text-[var(--muted)]">Memuat…</p> : null}

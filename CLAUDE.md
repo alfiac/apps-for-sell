@@ -28,7 +28,7 @@ Detail lengkap dan peta folder: `MIGRASI.md`. Checklist fitur: `ROADMAP.md`.
 
 ## Cara menambah fitur (urutan)
 
-1. **Validasi** payload di `src/legacy/core.js` (pola `validateXxxPayload`), plus tipenya di `core.d.ts`.
+1. **Validasi** payload di `src/legacy/core.js` (pola `validateXxxPayload`), plus tipenya di `core.d.ts`. Tipe di sana sudah ketat (bukan `any`): tulis tipe parameter dan hasil yang sebenarnya, pakai ulang tipe yang ada (`TokoKode`, `BarisNota`, `Hasil<T>`, `Payload*`), dan jangan menambah `as ...` di halaman untuk hasil fungsi core. Bila tipe berubah, sesuaikan `tests/core-tipe.test.ts` (dicek oleh `tsc` saat `npm run build`).
 2. **Skema** bila perlu tabel/kolom: `db/schema.sql` lalu `src/server/db/schema.ts` (Drizzle) harus tetap identik (dicek `tests/schema-drizzle.test.ts`). Migrasi di `src/legacy/server/migrate.js` harus aman dijalankan ulang.
 3. **Simpan/ambil data** di `src/legacy/server/repo.js`, dalam satu transaksi. Setiap perubahan stok wajib tercatat di `stok_mutasi`.
 4. **Handler** di `src/legacy/server/handlers.js`, lalu daftarkan rute di `src/server/modules/<modul>/routes.js`.

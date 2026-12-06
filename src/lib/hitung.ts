@@ -16,5 +16,5 @@ export const hitungKulak = (db: Db): Kulak[] => perluKulak(db);
 export function belanjaBulanIni(db: Db) {
   const { dari, sampai } = rentangPeriode('bulan-ini', hariIni());
   const r = rekapPengeluaran(db.pembelian, dari, sampai);
-  return { total: r.total as number, nota: r.jumlahNota as number };
+  return { total: r.total, nota: r.jumlahNota };
 }
