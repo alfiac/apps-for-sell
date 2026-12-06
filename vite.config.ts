@@ -66,5 +66,20 @@ export default defineConfig({
       },
     }),
   ],
-  build: { chunkSizeWarningLimit: 900 },
+  build: {
+    chunkSizeWarningLimit: 900,
+    rollupOptions: {
+      output: {
+        // Library dipisah dari kode aplikasi: saat aplikasi di-update, HP cukup mengunduh ulang
+        // kode aplikasi, library (jarang berubah) tetap dari cache. tesseract.js tidak disentuh (dimuat saat memotret).
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router)[\\/]/.test(id)) return 'vendor-react';
+          if (/[\\/]node_modules[\\/](radix-ui|@radix-ui)[\\/]/.test(id)) return 'vendor-radix';
+          if (/[\\/]node_modules[\\/](@tanstack|zustand|sonner)[\\/]/.test(id)) return 'vendor-data';
+          return undefined;
+        },
+      },
+    },
+  },
 });

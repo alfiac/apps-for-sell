@@ -65,5 +65,6 @@ Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 ## 5. Nanti (setelah fitur di atas matang)
 
 - [x] Pindah ke framework (Vite + React, TypeScript) di cabang feat/framework-react; logika inti, SQL, dan test dipakai ulang
+- [x] Optimasi framework: render ulang tepat sasaran (store membuat referensi baru), cache cek harga per baris nota, status OCR terpisah, perapian foto dimuat saat memotret, library dipisah per chunk (6 Des 2026)
 - [ ] Pisahkan menjadi aplikasi sendiri bila modul aset/penjualan tumbuh besar
 - [ ] Database simulasi untuk link preview Vercel (Preview memakai branch Neon)

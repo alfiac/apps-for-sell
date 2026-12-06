@@ -10,6 +10,7 @@ import { syncNow } from '@/legacy/sync.js';
 import { fotoDel, fotoGet } from '@/lib/idb';
 import { getToken, kunciData, modeHeaders } from '@/lib/api';
 import { hariIni, idBaru } from '@/lib/utils';
+import { salinDb } from '@/lib/salin-db.js';
 
 export type Toko = 'A' | 'B';
 export type Sebab = 'rusak' | 'hilang' | 'lainnya';
@@ -80,8 +81,9 @@ export const useKulak = create<State>((set, get) => {
   const ubah = (fn: (db: Db) => void) => {
     const db = get().db;
     fn(db);
+    // referensi baru supaya semua pemilih (s.db, s.db.pembelian, ...) ikut ter-render ulang
+    set({ db: salinDb(db), versi: get().versi + 1 });
     get().simpan();
-    set({ db, versi: get().versi + 1 });
   };
   const learnAlias = (db: Db, items: Item[]) => {
     for (const it of items) {
@@ -127,7 +129,8 @@ export const useKulak = create<State>((set, get) => {
           });
         } while (syncLagi);
       } finally {
-        set({ syncing: false, versi: get().versi + 1 });
+        // sync.js mengubah antrean di tempat (item terkirim dihapus): buat referensi baru supaya tampilan ikut berubah
+        set({ syncing: false, db: salinDb(get().db), versi: get().versi + 1 });
       }
     },
 

@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ChevronRight, FlaskConical, Image, PencilLine, PlayCircle } from 'lucide-react';
 import { PageLayout } from '@/components/app-shell';
@@ -11,24 +12,26 @@ import { useNota } from '@/lib/nota';
 import { useKulak } from '@/lib/store';
 import { angka, rupiah } from '@/lib/utils';
 
+const tile = 'flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 text-left hover:bg-[var(--border)]/50';
+// Di luar komponen halaman: kalau didefinisikan di dalam, React menganggapnya komponen baru tiap render (dibongkar-pasang)
+function Tile({ icon: Icon, label, ket, onClick, to }: { icon: typeof Image; label: string; ket: string; onClick?: () => void; to?: string }) {
+  const isi = (<><Icon className="size-7 shrink-0 text-[var(--accent)]" /><span className="flex flex-col"><strong className="text-sm">{label}</strong><small className="text-xs text-[var(--muted)]">{ket}</small></span></>);
+  return to ? <Link to={to} className={tile}>{isi}</Link> : <button type="button" onClick={onClick} className={tile}>{isi}</button>;
+}
+
 const sapaan = () => { const j = new Date().getHours(); return j < 11 ? 'Selamat pagi' : j < 15 ? 'Selamat siang' : j < 18 ? 'Selamat sore' : 'Selamat malam'; };
 
 export default function Beranda() {
   const db = useKulak((s) => s.db);
-  useKulak((s) => s.versi);
   const nav = useNavigate();
   const bukaContoh = useBukaContoh();
   const bukaBantuan = useBantuan((s) => s.buka);
   const bukaKosong = useNota((s) => s.bukaKosong);
-  const bulan = belanjaBulanIni(db);
-  const nilai = hitungNilai(db, getCaraNilai());
-  const kulak = hitungKulak(db);
-
-  const tile = 'flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 text-left hover:bg-[var(--border)]/50';
-  const Tile = ({ icon: Icon, label, ket, onClick, to }: { icon: typeof Image; label: string; ket: string; onClick?: () => void; to?: string }) => {
-    const isi = (<><Icon className="size-7 shrink-0 text-[var(--accent)]" /><span className="flex flex-col"><strong className="text-sm">{label}</strong><small className="text-xs text-[var(--muted)]">{ket}</small></span></>);
-    return to ? <Link to={to} className={tile}>{isi}</Link> : <button type="button" onClick={onClick} className={tile}>{isi}</button>;
-  };
+  // ringkasan hanya dihitung ulang bila data berubah (store membuat referensi db baru di setiap perubahan)
+  const { bulan, nilai, kulak } = useMemo(
+    () => ({ bulan: belanjaBulanIni(db), nilai: hitungNilai(db, getCaraNilai()), kulak: hitungKulak(db) }),
+    [db],
+  );
 
   return (
     <PageLayout title={sapaan()} back={null} bantuan="beranda">
