@@ -1,5 +1,7 @@
 # Kulak Stok
 
+> **Cabang ini (`feat/framework-react`) adalah arah pengembangan utama: Vite + React, tanpa Next.js.** Panduan melanjutkan ada di [`CLAUDE.md`](CLAUDE.md), detail migrasi di [`MIGRASI.md`](MIGRASI.md).
+
 Aplikasi input belanja / kulak:
 
 1. **Foto / scan** nota → OCR di perangkat (tesseract.js) → **koreksi teks per baris** dengan potongan gambar setiap baris (ketik persis seperti tercetak)

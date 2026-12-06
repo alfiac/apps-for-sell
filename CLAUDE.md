@@ -1,0 +1,68 @@
+# Panduan melanjutkan Kulak Stok (React saja)
+
+File ini dibaca otomatis oleh Claude di setiap sesi baru. Manusia juga bisa memakainya sebagai pegangan.
+
+## Aturan utama
+
+- **Framework: Vite + React 19 + TypeScript. Semua pekerjaan baru di sini.**
+- **Jangan pakai Next.js.** Cabang `feat/framework-nextjs` dan `feat/nextjs-sqlite` (PR #1) sudah tidak dilanjutkan. Jangan ambil kode dari sana, jangan tambah dependency `next`.
+- Pilih yang **ringan**: aplikasi dipakai di HP dan harus jalan offline. Halaman berat dimuat saat dibuka (`lazy()` di `src/App.tsx`). Sebelum menambah library baru, cek dulu apakah yang sudah ada (Radix, Tailwind, Zustand, TanStack Query, lucide, sonner) bisa dipakai.
+- API tetap **satu fungsi Vercel** (`api/index.js`), karena paket Hobby dibatasi 12 fungsi. Endpoint baru ditambahkan sebagai rute modul, bukan file baru di `api/`.
+- Path API lama (`/api/state`, `/api/pembelian`, ...) dan kunci localStorage (`kulak-db-v1`, `kulak-token`, `kulak-mode`) **jangan diubah**, supaya antrean offline di HP versi lama tetap terkirim.
+
+## Cabang
+
+| Cabang | Status |
+|---|---|
+| `feat/framework-react` | **Cabang kerja utama.** Basis semua fitur baru sampai di-merge ke `main` |
+| `main` | Versi lama (HTML/JS, v0.12) yang sedang jalan di Vercel produksi |
+| `feat/framework-nextjs`, `feat/nextjs-sqlite` | Ditinggalkan, jangan dilanjutkan |
+
+Fitur baru dibuat di cabang `feat/react-<nama-fitur>` dari `feat/framework-react`, lalu PR ke `feat/framework-react`. Setelah cabang React lolos uji preview (lihat `MIGRASI.md` bagian "Langkah beralih di Vercel"), `feat/framework-react` di-merge ke `main`.
+
+## Stack singkat
+
+React 19 + TS strict · Vite 7 · React Router 7 · Zustand (data di HP + antrean offline) · TanStack Query (data online) · Radix UI + Tailwind 4 (gaya shadcn) · tesseract.js (OCR, dimuat saat memotret) · vite-plugin-pwa · Neon Postgres + Vercel Blob · Drizzle (skema) · Vitest + PGlite (tes).
+
+Detail lengkap dan peta folder: `MIGRASI.md`. Checklist fitur: `ROADMAP.md`.
+
+## Cara menambah fitur (urutan)
+
+1. **Validasi** payload di `src/legacy/core.js` (pola `validateXxxPayload`), plus tipenya di `core.d.ts`.
+2. **Skema** bila perlu tabel/kolom: `db/schema.sql` lalu `src/server/db/schema.ts` (Drizzle) harus tetap identik (dicek `tests/schema-drizzle.test.ts`). Migrasi di `src/legacy/server/migrate.js` harus aman dijalankan ulang.
+3. **Simpan/ambil data** di `src/legacy/server/repo.js`, dalam satu transaksi. Setiap perubahan stok wajib tercatat di `stok_mutasi`.
+4. **Handler** di `src/legacy/server/handlers.js`, lalu daftarkan rute di `src/server/modules/<modul>/routes.js`.
+5. **Aksi di HP** di `src/lib/store.ts` (masuk antrean offline dengan `clientId` unik) atau, bila perlu online saja, query TanStack lewat `src/lib/api.ts`.
+6. **Tampilan**: halaman di `src/pages/`, dialog dipakai ulang dari `src/components/` (`form-dialog`, `confirm-dialog`, `stok-dialogs`). Pakai `PageLayout` dari `app-shell.tsx`. Tambahkan teks bantuan di `src/lib/bantuan-isi.js`.
+7. **Tes** di `tests/<fitur>.test.js` memakai PGlite (contoh: `tests/kartu-stok.test.js`, `tests/keluar.test.js`).
+8. Centang item di `ROADMAP.md` dan perbarui `MIGRASI.md` bila ada endpoint baru.
+
+## Sebelum push
+
+```powershell
+npm install
+npm test
+npm run build      # tsc --noEmit + vite build
+npm run dev        # cek di browser, pakai mode simulasi
+```
+
+`npm run dev` tanpa `.env` memakai PGlite lokal di `.data/`. Password master lokal: `master-lokal`.
+
+Bila lingkungan tidak punya internet (tidak bisa `npm install`), tulis di deskripsi PR bahwa tes dan build belum dijalankan.
+
+## Pekerjaan berikutnya (urutan disarankan)
+
+1. **Uji preview Vercel cabang React**, lalu merge ke `main` (langkah ada di `MIGRASI.md`). Cek juga di HP sungguhan: kamera, pasang PWA, offline lalu online.
+2. **Tutup PR #1** (`feat/nextjs-sqlite`) dengan catatan "diganti oleh feat/framework-react".
+3. Barang keluar / penjualan (stok berkurang karena terjual).
+4. Status pembayaran nota (lunas / tempo) dan utang per supplier.
+5. Retur ke supplier.
+6. Satuan dan isi per kemasan (1 dus = 40 bks).
+7. Biaya tambahan per nota (ongkir, diskon) dibagi ke barang.
+8. Login per orang dan jejak siapa mengubah apa.
+
+## Cara kerja dengan pemilik repo
+
+- Pemilik ingin **selalu diberi cara lain** (alternatif) di akhir setiap jawaban atau usulan.
+- Jangan merge ke `main` tanpa konfirmasi pemilik.
+- Bahasa: Indonesia.
