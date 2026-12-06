@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
+import { Toaster } from 'sonner';
 import { Providers } from '@/components/providers';
+import { FabMenu } from '@/components/fab-menu';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -17,7 +19,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="id" suppressHydrationWarning>
       <body className="min-h-dvh antialiased">
-        <Providers>{children}</Providers>
+        <Providers>
+          {children}
+          <FabMenu />
+          <Toaster position="top-center" richColors />
+        </Providers>
       </body>
     </html>
   );

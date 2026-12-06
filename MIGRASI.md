@@ -1,6 +1,6 @@
 # Migrasi ke Next.js (cabang `feat/framework-nextjs`)
 
-Status: **fondasi saja**. Cabang ini belum menggantikan aplikasi di `main`. Deploy Vercel untuk cabang ini dimatikan (`vercel.json`), jadi tidak ada preview yang menyentuh database.
+Status: **fondasi + backend per modul + komponen bersama + halaman beranda, stok, master, pengaturan**. Cabang ini belum menggantikan aplikasi di `main`. Deploy Vercel untuk cabang ini dimatikan (`vercel.json`), jadi tidak ada preview yang menyentuh database.
 
 ## Stack dan alasan
 
@@ -8,45 +8,62 @@ Status: **fondasi saja**. Cabang ini belum menggantikan aplikasi di `main`. Depl
 |---|---|---|
 | Framework | Next.js 16, App Router, TypeScript strict | Satu proyek untuk UI dan API, cocok dengan Vercel |
 | Styling | Tailwind 4 | Sudah dipakai di beberapa tempat, cepat untuk tema terang/gelap |
-| Komponen | Card, PageLayout dibuat sendiri (sementara) | shadcn/Radix **belum** dipasang, lihat checklist |
+| Komponen | Gaya shadcn/ui di atas Radix (`radix-ui`), `class-variance-authority`, `tailwind-merge`, toast `sonner` | Dialog, sheet menu, tombol, tabel bersama |
 | Tema | next-themes | Light/dark, mengikuti sistem |
-| Data | TanStack Query | Cache dan status loading. Baru dipakai di beranda |
+| Data | TanStack Query | Cache per mode, mutasi (batal, batas), invalidasi setelah simpan |
 | Validasi | Zod (dipakai ulang dari `core.js` lewat JS, belum diganti) | Satu sumber aturan |
 | Database | Drizzle (skema saja) + `@neondatabase/serverless` + PGlite (test) | Skema Drizzle identik dengan `db/schema.sql` dan diuji |
 | Tulis data | SQL mentah atomik (`src/legacy/server/repo.js`) | Menjaga `client_id` dan invariant `stok_mutasi = stok.qty` |
 | Tes | Vitest | Test lama dipindah dan tetap hijau |
 
-Tidak dipakai di tahap ini: Serwist (PWA), react-hook-form, tesseract.js (OCR), shadcn/ui. Semuanya ada di checklist.
+Belum dipakai: Serwist (PWA), react-hook-form, tesseract.js (OCR). Ada di checklist.
 
 ## Peta folder
 
 ```
 src/
   app/
-    layout.tsx, page.tsx          beranda (sementara)
+    layout.tsx                    Providers + tombol menu mengambang + toast (semua halaman)
+    page.tsx                      beranda: status server, nilai stok, perlu kulak, menu
+    stok/                         stok per toko, detail produk + batas minimum, riwayat + batalkan
+    master/                       login master, GET per tabel, cari, halaman, kosongkan (simulasi)
+    pengaturan/                   token aplikasi, mode data asli/simulasi
+    catat, pindah, opname, laporan, bantuan/   belum dipindah (backend sudah siap)
     api/[...path]/route.ts        SATU fungsi Vercel untuk semua /api/*
-    catat, stok, pindah, opname, laporan, master, bantuan, pengaturan/   stub
   components/
-    providers.tsx                 tema + TanStack Query
-    app-shell.tsx                 PageLayout (header, judul, kembali)
-    ui/card.tsx                   Card dan StatCard
+    app-shell.tsx                 PageLayout: header, judul, kembali, banner simulasi
+    fab-menu.tsx                  satu menu mengambang (bisa digeser) + pilihan tema
+    form-dialog.tsx               satu dialog formulir untuk semua form kecil
+    confirm-dialog.tsx            satu dialog konfirmasi (alasan / ketik "HAPUS SEMUA")
+    ui/ card, button, input, dialog, data-table
+  lib/
+    api.ts                        klien API (token, mode, token master)
+    menu.ts                       SATU daftar menu (menu mengambang dan beranda)
+    use-stok.ts                   data stok dari server lewat TanStack Query
   server/
+    router.ts                     /api/<modul>/<path> ke modul; path lama tetap dilayani
+    context.ts                    handler per mode: Neon (produksi) atau PGlite lokal (next dev)
+    modules/
+      system/      GET  /api/system/health
+      master/      POST /api/master/login · GET /api/master/<tabel> · POST /api/master/aksi
+      scanner/     POST /api/scanner/foto · GET /api/scanner/foto/lihat · POST /api/scanner/foto/susulan
+      operasional/ GET  /api/operasional/state · POST pembelian, pembelian/edit, pembelian/batal,
+                   opname, pindah, batas · GET pembelian/revisi
+      laporan/     GET  /api/laporan/pengeluaran?dari=&sampai=
     db/schema.ts                  Drizzle, sama dengan db/schema.sql
-    system/mode.ts                helper mode utama/simulasi (belum dipakai route)
-  legacy/                         logika lama, dipakai ulang tanpa perubahan
-    core.js, sync.js
-    server/ (handlers, repo, master, migrate, routes, deps, neon, http, schema)
-tests/                            Vitest (test lama + schema-drizzle)
+    system/mode.ts, dev-db.ts     mode utama/simulasi; database + foto lokal untuk next dev
+  legacy/                         logika lama (core.js, sync.js, server/*), dipakai ulang oleh modul
+tests/                            Vitest (test lama + schema-drizzle + modules)
 db/schema.sql                     sumber kebenaran skema (tidak diubah)
 ```
 
 Yang masih di root (`index.html`, `app.js`, `styles.css`, `sw.js`, dll.) adalah **frontend lama**. Dibiarkan sebagai referensi sampai halamannya dipindah, lalu dihapus.
 
-Pemisahan per modul (`src/server/modules/<domain>/`: master, scanner, operasional, laporan, system) **belum dikerjakan**. Saat ini semua endpoint masih lewat router lama, satu catch-all.
+Path API lama yang datar (`/api/state`, `/api/pembelian`, `/api/pembelian-batal`, ...) tetap dilayani, supaya antrean offline di HP dari versi lama tetap terkirim setelah beralih.
 
 ## Batas Vercel Hobby (12 fungsi)
 
-`next build` hanya menghasilkan **satu** fungsi server untuk API: `ƒ /api/[...path]`. Halaman lain statis (`○`). Jadi batas 12 fungsi aman. Saat modul dipisah, tiap route baru tetap harus lewat satu catch-all, atau jumlah `route.ts` dijaga di bawah 12 (dicek oleh `tests/routes.test.js`).
+`next build` hanya menghasilkan **satu** fungsi server untuk API: `ƒ /api/[...path]`. Halaman lain statis (`○`). Jadi batas 12 fungsi aman. Saat modul dipisah, tiap route baru tetap harus lewat satu catch-all, atau jumlah `route.ts` dijaga di bawah 12 (dicek oleh `tests/modules.test.ts`: hanya satu `route.ts` di `src/app`).
 
 ## Status checklist (mengikuti ROADMAP.md)
 
@@ -63,7 +80,7 @@ Keterangan: **logika** = sudah ada di `src/legacy` dan dipanggil lewat API. **UI
 - [x] Edit pembelian dengan alasan dan revisi: logika ada, test lulus
 - [ ] Offline (localStorage/IndexedDB + antrean): `sync.js` ada, port TS dan Serwist belum
 - [ ] Peringatan tanggal nota: UI belum
-- [x] Batalkan pembelian: logika ada, test lulus
+- [x] Batalkan pembelian: logika + UI (Stok & riwayat), dicek di browser
 - [ ] Retur ke supplier (fitur baru, belum ada di versi lama)
 - [ ] Status pembayaran / utang (fitur baru)
 - [ ] Biaya tambahan per nota (fitur baru)
@@ -73,28 +90,29 @@ Keterangan: **logika** = sudah ada di `src/legacy` dan dipanggil lewat API. **UI
 - [ ] Stock opname: logika ada, UI belum
 - [ ] Gabung produk, arsip: logika ada (master), UI belum
 - [ ] Pindah stok A ↔ B: logika ada, UI belum
-- [ ] Detail produk (riwayat, harga terakhir, rata-rata): logika ada, UI belum
-- [x] Batas minimum + "perlu kulak": logika + test, UI belum
+- [x] Detail produk (riwayat, harga terakhir, rata-rata): UI di Stok
+- [x] Batas minimum + "perlu kulak": UI di Stok (detail) dan beranda
 - [ ] Barang keluar, rusak/hilang, satuan per kemasan, kartu stok, stok per tanggal: belum (fitur baru)
 
 ### 3. Monitor aset dan laporan
 - [ ] Laporan pengeluaran + CSV: logika ada (`rekapPengeluaran`), UI belum
-- [ ] Master data berpassword: logika ada (`master.js`), UI belum
-- [ ] Nilai stok per toko: logika ada (`nilaiStok`), UI belum
+- [x] Master data berpassword: GET per tabel, cari, halaman, kosongkan (simulasi). Tombol gabung/arsip produk belum
+- [x] Nilai stok per toko: kartu di beranda (harga terakhir)
 - [ ] Peringatan kenaikan harga, ringkasan bulanan, aset non-stok: belum
 
 ### 4. Aplikasi dan pengguna
 - [ ] PWA (Serwist, offline, pasang di HP): belum
-- [ ] Beranda, bantuan, contoh nota: beranda sementara saja
-- [x] Mode simulasi (header `x-kulak-mode`): logika + test; UI belum
+- [ ] Beranda sudah; bantuan dan contoh nota belum
+- [x] Mode simulasi (header `x-kulak-mode`): pilihan di Pengaturan + banner di semua halaman
 - [ ] Dataset OCR + ekspor: skrip lama di `scripts/`, belum dicek ulang
 - [ ] Login per orang, notifikasi: belum
 
 ### Komponen bersama yang diminta
-- [x] PageLayout dan Card/StatCard (dipakai di beranda dan stub)
-- [ ] Menu tombol mengambang yang bisa digeser (satu Sheet/Dropdown)
-- [ ] DataTable, FormDialog, ConfirmDialog
-- [ ] shadcn/ui (Radix) untuk Dialog, Sheet, Tabs, Table, Form, Toast
+- [x] PageLayout dan Card/StatCard (semua halaman)
+- [x] Menu tombol mengambang yang bisa digeser (satu sheet, satu daftar menu)
+- [x] DataTable, FormDialog, ConfirmDialog
+- [x] Komponen gaya shadcn/ui di atas Radix, toast sonner
+- [ ] react-hook-form + zod di form besar (catat pembelian)
 
 ## Tes
 
@@ -109,7 +127,9 @@ npm run build
 npm run dev
 ```
 
-Catatan: `npm run dev` (Next) **belum** punya database lokal. Route `/api/*` memerlukan `DATABASE_URL`, jadi beranda akan menampilkan "Gagal" untuk server. Untuk mencoba API lengkap dengan PGlite, pakai server lama: `npm run dev:legacy` (http://localhost:5173). Menyambungkan PGlite ke Next dev adalah langkah berikutnya.
+`npm run dev` tanpa `DATABASE_URL` memakai database lokal PGlite di `.data/pg` dan `.data/pg-simulasi`, sama seperti server lama. Password master lokal: `master-lokal`. Foto disimpan di `.data/foto`. Di produksi (Vercel) jalur ini tidak dipakai.
+
+Catatan: halaman baru mengirim data langsung ke server (online). Antrean offline (`sync.js`) belum disambungkan ke halaman baru.
 
 Jangan jalankan `drizzle-kit push` atau `migrate` ke database nyata dari cabang ini.
 
