@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { useShallow } from 'zustand/react/shallow';
 import { Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageLayout } from '@/components/app-shell';
@@ -40,9 +41,26 @@ const rowToItem = (row: Row): Item => {
 };
 
 export default function Nota() {
-  const nota = useNota();
+  // pilih yang dipakai saja (status OCR dan foto mentah tidak memicu render ulang halaman ini)
+  const nota = useNota(useShallow((s) => ({
+    editor: s.editor, halaman: s.halaman, setEditor: s.setEditor, setRow: s.setRow, tambahRow: s.tambahRow, hapusRow: s.hapusRow,
+    bukaKosong: s.bukaKosong, notaLines: s.notaLines, dataFoto: s.dataFoto, selesai: s.selesai,
+  })));
   const { editor, halaman, setEditor, setRow, tambahRow, hapusRow } = nota;
   const db = useKulak((s) => s.db);
+  const recId = editor?.mode === 'edit' ? editor.recId : null;
+  const batasNaik = useMemo(() => bacaBatasNaik(), []);
+  // Dihitung sekali per perubahan db, bukan per baris per ketikan
+  const produkList = useMemo(() => produkAktif(db), [db]);
+  const produkPerKey = useMemo(() => {
+    const m = new Map<string, (typeof db.produk)[number]>();
+    for (const p of Object.values(db.produk)) if (!m.has(p.key)) m.set(p.key, p);
+    return m;
+  }, [db]);
+  // Cache cek harga per (produk, harga) dan saran produk mirip per nama: saat mengetik di satu baris,
+  // baris lain tidak menghitung ulang riwayat harga (yang memindai semua pembelian).
+  const cacheHarga = useMemo(() => new Map<string, CekHarga>(), [db, recId, batasNaik]);
+  const cacheMirip = useMemo(() => new Map<string, { nama: string } | null>(), [produkList]);
   const simpanPembelian = useKulak((s) => s.simpanPembelian);
   const simpanEdit = useKulak((s) => s.simpanEdit);
   const nav = useNavigate();
@@ -61,13 +79,22 @@ export default function Nota() {
 
   const isEdit = editor.mode === 'edit';
   const rec = isEdit ? db.pembelian.find((r) => r.id === editor.recId) : null;
-  const produkList = produkAktif(db);
   const s = summarizeRows(editor.rows, editor.totalNota) as { total: number; selisih: number | null; errors: number; totalNota: number | null };
   const kosong = editor.rows.length === 0;
-  const batasNaik = bacaBatasNaik();
   const cekRow = (row: Row): CekHarga => {
-    const p = Object.values(db.produk).find((x) => x.key === normKey(row.nama));
-    return cekHarga(db.pembelian, p, parseAngka(row.harga), { batasPersen: batasNaik, kecualiId: isEdit ? editor!.recId : null }) as CekHarga;
+    const p = produkPerKey.get(normKey(row.nama));
+    const harga = parseAngka(row.harga);
+    const kunci = `${p?.id ?? '-'}|${harga}`;
+    let c = cacheHarga.get(kunci);
+    if (!c) {
+      c = cekHarga(db.pembelian, p, harga, { batasPersen: batasNaik, kecualiId: recId }) as CekHarga;
+      cacheHarga.set(kunci, c);
+    }
+    return c;
+  };
+  const miripDengan = (nama: string) => {
+    if (!cacheMirip.has(nama)) cacheMirip.set(nama, bestMatch(nama, produkList) as { nama: string } | null);
+    return cacheMirip.get(nama)!;
   };
   // saran untuk selisih total nota (hanya bila semua baris sudah benar, supaya tidak menebak dari baris rusak)
   const saranSelisih = s.errors === 0 && s.selisih != null ? (cariSelisih(editor.rows, s.selisih) as SaranSelisih[]) : [];
@@ -142,8 +169,8 @@ export default function Nota() {
           {editor.rows.map((row, i) => {
             const err = validateRow(row) as Partial<Record<'nama' | 'qty' | 'harga', string>>;
             const first = err.nama ?? err.qty ?? err.harga;
-            const lama = Object.values(db.produk).some((p) => p.key === normKey(row.nama));
-            const saran = !err.nama && !lama ? (bestMatch(row.nama, produkList) as { nama: string } | null) : null;
+            const lama = produkPerKey.has(normKey(row.nama));
+            const saran = !err.nama && !lama ? miripDengan(row.nama) : null;
             const it = first ? null : rowToItem(row);
             const c = cekRow(row);
             const hargaKosong = Boolean(err.harga) && !String(row.harga).trim();

@@ -4,7 +4,6 @@ import { create } from 'zustand';
 import { barisTumpangTindih, detectTotal, rowsFromLines } from '@/legacy/core.js';
 import { fotoDel, fotoPut, siapkanFoto } from '@/lib/idb';
 import { hariIni, idBaru } from '@/lib/utils';
-import { BATAS_YAKIN, rataYakin, rapikanFoto } from '@/lib/pra-ocr.js';
 import type { Pembelian, Toko } from '@/lib/store';
 import { fotoDari } from '@/lib/store';
 
@@ -83,7 +82,8 @@ export const useNota = create<State>((set, get) => ({
     set({ ocrStatus: `Membaca foto ${no}… (pertama kali bisa lama, mesin OCR diunduh sekali)` });
     try {
       // mesin OCR dimuat saat dibutuhkan saja, supaya aplikasi cepat terbuka
-      const { default: Tesseract } = await import('tesseract.js');
+      // perapian foto juga dimuat di sini saja, jadi tidak ikut bundle awal (Beranda/Stok memakai useNota)
+      const [{ default: Tesseract }, { BATAS_YAKIN, rataYakin, rapikanFoto }] = await Promise.all([import('tesseract.js'), import('@/lib/pra-ocr.js')]);
       // baca satu gambar; skala = ukuran gambar ÷ ukuran foto (bbox dikembalikan ke ukuran foto)
       const baca = async (gambar: Blob, skala: number, label: string) => {
         const { data } = await Tesseract.recognize(gambar, OCR_LANG, {

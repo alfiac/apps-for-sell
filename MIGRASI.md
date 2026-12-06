@@ -36,6 +36,8 @@ src/
   lib/
     store.ts                      data di HP + antrean + semua aksi (simpan, edit, batal, ...)
     nota.ts                       nota yang sedang diinput: foto, OCR per baris, tabel
+    salin-db.js                   salinan db setelah berubah (supaya tampilan ikut ter-render)
+    pra-ocr.js                    rapikan foto redup sebelum OCR (dimuat saat memotret)
     api.ts, idb.ts, hitung.ts, menu.ts, tampilan.ts, bantuan-isi.js, utils.ts
   server/
     router.js                     /api/<modul>/<path>; path lama tetap dilayani

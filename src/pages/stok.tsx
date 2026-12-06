@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { PageLayout } from '@/components/app-shell';
@@ -54,8 +54,9 @@ export default function Stok() {
 
   useEffect(() => { if (hash === '#kulak') document.getElementById('kulak')?.scrollIntoView({ behavior: 'smooth' }); }, [hash]);
 
-  const nilai = hitungNilai(db, cara);
-  const kulak = hitungKulak(db);
+  // nilai stok & daftar perlu kulak memindai semua pembelian: jangan dihitung ulang tiap ketikan di kotak cari
+  const nilai = useMemo(() => hitungNilai(db, cara), [db, cara]);
+  const kulak = useMemo(() => hitungKulak(db), [db]);
   const adaBatas = Object.values(db.batas).some((b) => b.A != null || b.B != null);
   const k = normKey(cari);
   const produk = Object.values(db.produk)

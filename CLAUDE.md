@@ -50,6 +50,14 @@ npm run dev        # cek di browser, pakai mode simulasi
 
 Bila lingkungan tidak punya internet (tidak bisa `npm install`), tulis di deskripsi PR bahwa tes dan build belum dijalankan.
 
+## Aturan performa (HP kelas bawah)
+
+- **Data lokal = referensi baru setiap berubah.** Fungsi di `core.js` mengubah db di tempat; `ubah()` dan `runSync()` di `store.ts` lalu memanggil `salinDb()` (`src/lib/salin-db.js`). Jadi komponen cukup memilih `useKulak((s) => s.db)` atau bagian lain (`s.db.pembelian`), dan `useMemo(..., [db])` aman dipakai. Jangan menambah aksi store yang mengubah db tanpa lewat `ubah()`.
+- **Hitungan yang memindai semua pembelian** (`hitungNilai`, `hitungKulak`, `belanjaBulanIni`, `cekHarga`, `bestMatch`) dibungkus `useMemo` atau cache. Di `nota.tsx`, cek harga di-cache per (produk, harga) dan saran produk mirip per nama, supaya mengetik di satu baris tidak menghitung ulang semua baris.
+- **Pilih bagian store yang dipakai saja.** Untuk beberapa field sekaligus pakai `useShallow` (`zustand/react/shallow`), jangan `useNota()` tanpa pemilih. Status yang sering berubah (kemajuan OCR) diletakkan di komponen kecil sendiri (`StatusOcr` di `catat.tsx`).
+- **Bundle awal kecil.** Halaman berat lewat `lazy()`. `tesseract.js` dan `pra-ocr.js` di-`import()` saat memotret, bukan di bagian atas file, karena `useNota` juga dipakai Beranda dan Stok. Library dipisah ke chunk `vendor-react`, `vendor-radix`, `vendor-data` (`vite.config.ts`), jadi update aplikasi tidak memaksa HP mengunduh ulang library.
+- Komponen jangan didefinisikan di dalam komponen lain (contoh lama: `Tile` di Beranda), karena React membongkar dan memasangnya ulang setiap render.
+
 ## Fokus pemilik
 
 **Pembacaan nota dan harga harus maksimal.** Logikanya ada di `src/legacy/core.js` (`rapikanAngka`, `parseLine`, `rowsFromLines`, `parseDiskon`, `detectTotal`, `cekHarga`, `cariSelisih`) dan tampil di `src/pages/nota.tsx`. Setiap perbaikan parser wajib ditambah contoh di `tests/nota-harga.test.js`, `tests/dua-baris.test.js`, atau sebagai variasi baru di `tests/fixtures/nota-variasi.json`, dan tidak boleh merusak nama barang (contoh: `B29`, `SOS`).
