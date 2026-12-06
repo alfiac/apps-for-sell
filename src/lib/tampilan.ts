@@ -26,6 +26,18 @@ export function useTema() {
   return [tema, setTema] as const;
 }
 
+// Batas peringatan harga beli naik, dalam persen. 0 = mati. Default 10.
+export const BATAS_NAIK_KEY = 'kulak-batas-naik';
+export const bacaBatasNaik = () => {
+  const v = get(BATAS_NAIK_KEY);
+  return v == null || v === '' ? 10 : Number(v) || 0;
+};
+export function useBatasNaik() {
+  const [batas, setBatas] = useState<number>(bacaBatasNaik);
+  useEffect(() => { put(BATAS_NAIK_KEY, String(batas)); }, [batas]);
+  return [batas, setBatas] as const;
+}
+
 export function useTeks() {
   const [teks, setTeks] = useState<Teks>(() => (get('kulak-teks') as Teks) || 'normal');
   useEffect(() => {

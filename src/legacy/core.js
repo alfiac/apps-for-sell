@@ -59,12 +59,34 @@ export function parseLine(line) {
   return { raw: s, nama: s, qty: null, harga: null, error: 'format tidak dikenali (contoh: "Nama 5 x 3500")' };
 }
 
-// Baris tanpa nama berisi qty dan harga, mis. "5 x 3.500 17.500" atau "2 KG @ 14.000"
+// Rapikan salah baca OCR umum di baris qty: tanda kutip nyasar ("KG’"), titik setelah qty ("2. KG"),
+// titik setelah tanda x ("x.17.500"), dan @ yang menempel pada angka ("1@").
+export function rapikanQtyLine(line) {
+  return String(line ?? '')
+    .replace(/[’‘'`´"]/g, ' ')
+    .replace(/(\d)\.(?=\s*[a-z])/gi, '$1 ')
+    .replace(/([x@*])\.(?=\d)/gi, '$1 ')
+    .replace(/(\d)@/g, '$1 @ ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const RE_QTY_TRIPLE = new RegExp(`^${NUM}\\s*(?:${UNIT}\\s*)?\\s+${PRICE}\\s+${PRICE}$`, 'i');
+
+// Baris tanpa nama berisi qty dan harga, mis. "5 x 3.500 17.500", "2 KG @ 14.000", atau "5 3.500 17.500"
+// (tanpa x: hanya diterima bila qty × harga = subtotal).
 export function parseQtyLine(line) {
-  const s = String(line ?? '').replace(/\s+/g, ' ').trim();
-  const m = s.match(RE_QTY_LINE);
-  if (!m) return null;
-  return { qty: toQty(m[1]), harga: toPrice(m[2]), subtotal: m[3] != null ? toPrice(m[3]) : null };
+  const s = rapikanQtyLine(line);
+  let m = s.match(RE_QTY_LINE);
+  if (m) return { qty: toQty(m[1]), harga: toPrice(m[2]), subtotal: m[3] != null ? toPrice(m[3]) : null };
+  m = s.match(RE_QTY_TRIPLE);
+  if (m) {
+    const qty = toQty(m[1]);
+    const harga = toPrice(m[2]);
+    const sub = toPrice(m[3]);
+    if (close(qty * harga, sub, qty)) return { qty, harga, subtotal: sub };
+  }
+  return null;
 }
 
 export function parseText(text) {
@@ -498,12 +520,14 @@ export function rowsFromLines(lines, alias = {}) {
 
     // format dua baris: nama di baris ini, "5 x 3.500 17.500" di baris berikutnya
     if (p.error && /[a-z]/i.test(p.raw)) {
-      const next = parseQtyLine(list[i + 1]);
+      let j = i + 1;
+      while (j < list.length && !list[j].trim()) j++; // lewati baris kosong
+      const next = parseQtyLine(list[j]);
       if (next) {
         const nama = p.raw.trim();
         const beda = next.subtotal != null && !close(next.qty * next.harga, next.subtotal, next.qty);
         push(nama, next.qty, next.harga, beda ? `qty × harga ≠ subtotal di nota (${next.subtotal})` : null, next.subtotal);
-        i++;
+        i = j;
         continue;
       }
     }
@@ -695,6 +719,19 @@ export function applyPindah(db, produkId, dari, ke, qty) {
   row[dari] -= qty;
   row[ke] += qty;
   return row;
+}
+
+// ---------- Peringatan harga beli naik ----------
+// Bandingkan harga di nota dengan harga beli terakhir produk itu. batasPersen 0 = mati.
+// kecualiId: pembelian yang sedang diedit tidak dihitung sebagai pembanding.
+// Hasil: { dari, persen } bila naik >= batasPersen, selain itu null.
+export function kenaikanHarga(pembelian, produk, harga, batasPersen, kecualiId = null) {
+  if (!produk || !(batasPersen > 0) || !Number.isFinite(harga) || harga <= 0) return null;
+  const daftar = kecualiId == null ? pembelian : (pembelian ?? []).filter((p) => p.id !== kecualiId);
+  const dari = detailProduk(daftar, produk).hargaTerakhir;
+  if (!dari || dari <= 0) return null;
+  const persen = ((harga - dari) / dari) * 100;
+  return persen >= batasPersen ? { dari, persen: Math.round(persen * 10) / 10 } : null;
 }
 
 // ---------- Detail produk ----------

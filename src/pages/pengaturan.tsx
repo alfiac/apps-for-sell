@@ -9,7 +9,7 @@ import { Seg } from '@/components/ui/seg';
 import { gantiMode } from '@/components/fab-menu';
 import { getToken, isSimulasi, setToken } from '@/lib/api';
 import { useKulak } from '@/lib/store';
-import { useTeks, useTema, type Teks, type Tema } from '@/lib/tampilan';
+import { useBatasNaik, useTeks, useTema, type Teks, type Tema } from '@/lib/tampilan';
 
 type Health = { commit: string; mode: string; db: string; blob: boolean; master: boolean; simulasi: boolean };
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<unknown> };
@@ -24,6 +24,7 @@ export default function Pengaturan() {
   const [lihat, setLihat] = useState(false);
   const [tema, setTema] = useTema();
   const [teks, setTeks] = useTeks();
+  const [batasNaik, setBatasNaik] = useBatasNaik();
   const [bisaPasang, setBisaPasang] = useState(Boolean(installEvent) && !standalone());
   const health = useQuery({
     queryKey: ['health'],
@@ -53,6 +54,7 @@ export default function Pengaturan() {
       <Card title="Tampilan">
         <div className="flex flex-col gap-3">
           <Field label="Ukuran teks"><Seg<Teks> label="Ukuran teks" value={teks} onChange={setTeks} options={[{ value: 'normal', label: 'Normal' }, { value: 'besar', label: 'Besar' }, { value: 'sangat', label: 'Sangat besar' }]} /></Field>
+          <Field label="Peringatan harga beli naik"><Seg<string> label="Batas kenaikan harga" value={String(batasNaik)} onChange={(v) => setBatasNaik(Number(v))} options={[{ value: '5', label: '5%' }, { value: '10', label: '10%' }, { value: '20', label: '20%' }, { value: '0', label: 'Mati' }]} /></Field>
           <Field label="Tema"><Seg<Tema> label="Tema" value={tema} onChange={setTema} options={[{ value: 'light', label: 'Terang' }, { value: 'dark', label: 'Gelap' }, { value: 'auto', label: 'Ikuti HP' }]} /></Field>
           <Button variant="outline" className="self-start" onClick={() => { localStorage.removeItem('kulak-fab-pos'); location.reload(); }}>Kembalikan posisi tombol menu</Button>
         </div>

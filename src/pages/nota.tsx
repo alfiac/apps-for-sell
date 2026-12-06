@@ -9,10 +9,14 @@ import { Field, Input } from '@/components/ui/input';
 import { Chip, Seg } from '@/components/ui/seg';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { GambarFoto } from '@/components/foto-nota';
-import { bestMatch, normKey, parseAngka, peringatanNota, summarizeRows, validateRow } from '@/legacy/core.js';
+import { bestMatch, kenaikanHarga, normKey, parseAngka, peringatanNota, summarizeRows, validateRow } from '@/legacy/core.js';
+import { bacaBatasNaik } from '@/lib/tampilan';
 import { useNota, type Row } from '@/lib/nota';
 import { produkAktif, useKulak, type InputNota, type Item, type Toko } from '@/lib/store';
 import { angka, cn, hariIni, rupiah } from '@/lib/utils';
+
+type Naik = { dari: number; persen: number } | null;
+const teksNaik = (nama: string, n: NonNullable<Naik>, harga: number) => `${nama}: harga naik ${n.persen}% (terakhir ${angka(n.dari)}, sekarang ${angka(harga)})`;
 
 const rowToItem = (row: Row): Item => {
   const nama = String(row.nama).trim();
@@ -44,6 +48,11 @@ export default function Nota() {
   const produkList = produkAktif(db);
   const s = summarizeRows(editor.rows, editor.totalNota) as { total: number; selisih: number | null; errors: number; totalNota: number | null };
   const kosong = editor.rows.length === 0;
+  const batasNaik = bacaBatasNaik();
+  const naikRow = (row: Row): Naik => {
+    const p = Object.values(db.produk).find((x) => x.key === normKey(row.nama));
+    return kenaikanHarga(db.pembelian, p, parseAngka(row.harga), batasNaik, isEdit ? editor!.recId : null) as Naik;
+  };
   const daftarFoto = isEdit ? editor.fotoUrls ?? [] : halaman.map((h) => h.foto.url);
 
   function simpan() {
@@ -71,6 +80,7 @@ export default function Nota() {
     };
     // peringatan: tanggal mundur / masa depan, dan produk yang sudah di-opname setelah tanggal nota
     const peringatan = peringatanNota({ tanggal: input.tanggal, toko: input.tokoSimpan, items }, db.opname, hariIni()) as string[];
+    editor!.rows.forEach((row, i) => { const n = naikRow(row); if (n) peringatan.push(teksNaik(items[i].nama, n, items[i].harga)); });
     if (peringatan.length) setCek({ peringatan, lanjut: jalankan });
     else jalankan();
   }
@@ -110,6 +120,7 @@ export default function Nota() {
             const lama = Object.values(db.produk).some((p) => p.key === normKey(row.nama));
             const saran = !err.nama && !lama ? (bestMatch(row.nama, produkList) as { nama: string } | null) : null;
             const it = first ? null : rowToItem(row);
+            const naik = first ? null : naikRow(row);
             const showTeks = row.teks && normKey(row.teks) !== normKey(row.nama);
             const merah = (f: 'nama' | 'qty' | 'harga') => (err[f] ? 'border-[var(--danger)]' : '');
             return (
@@ -135,6 +146,7 @@ export default function Nota() {
                   {first ? <Chip tone="bad">{first}</Chip> : lama ? <Chip tone="ok">produk lama</Chip> : <Chip tone="new">produk baru</Chip>}
                   {saran ? <button type="button" className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[var(--accent)]" onClick={() => setRow(i, { teks: row.teks || row.nama, nama: saran.nama })}>mirip: {saran.nama}?</button> : null}
                   {!first && row.peringatan ? <Chip tone="warn">{row.peringatan}</Chip> : null}
+                  {!first && naik ? <Chip tone="warn">harga naik {naik.persen}% (terakhir {angka(naik.dari)})</Chip> : null}
                   {!first && row.peringatan && row.saranHarga ? <button type="button" className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[var(--accent)]" onClick={() => setRow(i, { harga: row.saranHarga! }, true)}>harga mungkin {angka(Number(row.saranHarga))}?</button> : null}
                 </div>
               </li>

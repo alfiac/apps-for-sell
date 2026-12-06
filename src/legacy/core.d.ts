@@ -2,6 +2,7 @@
 /* eslint-disable */
 export declare function parseLine(...args: any[]): any;
 export declare function parseQtyLine(...args: any[]): any;
+export declare function rapikanQtyLine(...args: any[]): any;
 export declare function parseText(...args: any[]): any;
 export declare function normKey(...args: any[]): any;
 export declare function emptyDb(...args: any[]): any;
@@ -37,6 +38,7 @@ export declare function buildPindahPayload(...args: any[]): any;
 export declare function validatePindahPayload(...args: any[]): any;
 export declare function applyPindah(...args: any[]): any;
 export declare function detailProduk(...args: any[]): any;
+export declare function kenaikanHarga(...args: any[]): any;
 export declare function peringatanNota(...args: any[]): any;
 export declare function buildBatasPayload(...args: any[]): any;
 export declare function validateBatasPayload(...args: any[]): any;

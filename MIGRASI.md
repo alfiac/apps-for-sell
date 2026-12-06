@@ -73,6 +73,8 @@ Belum dicoba di HP sungguhan: kamera, pasang PWA, dan offline lalu online lagi.
 
 Semua fitur yang ada di `main` sudah dipindah: foto, galeri, multi-foto, OCR per baris, ketik manual, tabel editable (saran mirip, saran harga, alias, supplier), peringatan tanggal/opname, edit + revisi, batalkan, antrean offline + foto susulan, stok A/B, opname, pindah, detail produk, batas minimum + perlu kulak, nilai stok (terakhir/rata-rata), laporan + CSV, master (cari, halaman, CSV, gabung, arsip, kosongkan simulasi), mode simulasi, contoh nota, bantuan, pengaturan (token, mode, teks, tema, posisi menu, pasang).
 
+Ditambah di cabang ini (belum ada di `main`): nota dua baris lebih tahan salah baca OCR (baris kosong, titik dan tanda kutip nyasar, qty tanpa x) dan peringatan harga beli naik (batas 5% / 10% / 20% / mati di Pengaturan, tampil di tabel nota dan saat simpan).
+
 Fitur baru di ROADMAP (retur, utang, biaya tambahan, barang keluar, kartu stok, dan seterusnya) belum dikerjakan.
 
 ## Cara menjalankan
