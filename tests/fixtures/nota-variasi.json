@@ -1,0 +1,114 @@
+[
+  {
+    "id": "01-satu-baris",
+    "judul": "Grosir: satu baris dengan subtotal",
+    "lines": ["TOKO GROSIR MAKMUR", "Jl. Pasar Baru No. 12", "Telp 0812-3456-7890", "06-12-2026 10:21", "--------------------------------", "INDOMIE GRG      40 x 3.100   124.000", "GULA PSR 1KG      5 x 17.000   85.000", "KOPI KPL API     10 x 1.500    15.000", "--------------------------------", "TOTAL                         224.000", "TUNAI                         250.000", "KEMBALI                        26.000"],
+    "items": [["INDOMIE GRG", 40, 3100], ["GULA PSR 1KG", 5, 17000], ["KOPI KPL API", 10, 1500]],
+    "total": 224000
+  },
+  {
+    "id": "02-dua-baris",
+    "judul": "Minimarket: nama di atas, qty x harga di bawah",
+    "lines": ["MINIMARKET BERKAH", "NPWP 01.234.567.8-901.000", "SUSU UHT COKLAT 1L", "  2 x 18.500        37.000", "ROTI TAWAR KUPAS", "  1 x 15.000        15.000", "SABUN LIFEBUOY 85G", "  6 x 3.900         23.400", "TOTAL              75.400", "TERIMA KASIH"],
+    "items": [["SUSU UHT COKLAT 1L", 2, 18500], ["ROTI TAWAR KUPAS", 1, 15000], ["SABUN LIFEBUOY 85G", 6, 3900]],
+    "total": 75400
+  },
+  {
+    "id": "03-satuan-at",
+    "judul": "Kelontong: satuan KG/PAK dan tanda @",
+    "lines": ["TOKO SUMBER REJEKI", "BERAS PANDAN 5 KG @ 68.000 340.000", "TELUR AYAM 2 KG @ 28.000 56.000", "MINYAK 2L 3 PAK @ 36.000 108.000", "TOTAL 504.000"],
+    "items": [["BERAS PANDAN", 5, 68000], ["TELUR AYAM", 2, 28000], ["MINYAK 2L", 3, 36000]],
+    "total": 504000
+  },
+  {
+    "id": "04-tanpa-x",
+    "judul": "Kolom tanpa tanda x: nama qty harga subtotal",
+    "lines": ["UD SINAR JAYA", "NAMA BARANG     QTY  HARGA   JUMLAH", "TEH PUCUK 350    24  3.000   72.000", "AQUA 600ML       24  2.800   67.200", "CHITATO 68G      10  9.500   95.000", "JUMLAH                    234.200"],
+    "items": [["TEH PUCUK 350", 24, 3000], ["AQUA 600ML", 24, 2800], ["CHITATO 68G", 10, 9500]],
+    "total": 234200
+  },
+  {
+    "id": "05-rp-kolom",
+    "judul": "Rp di depan harga dan jumlah",
+    "lines": ["CV ANEKA PANGAN", "GULA PASIR 2 x Rp 14.500 Rp 29.000", "TEPUNG SEGITIGA 3 x Rp 12.000 Rp 36.000", "GRAND TOTAL Rp 65.000"],
+    "items": [["GULA PASIR", 2, 14500], ["TEPUNG SEGITIGA", 3, 12000]],
+    "total": 65000
+  },
+  {
+    "id": "06-koma-ribuan",
+    "judul": "Pemisah ribuan koma (printer kasir)",
+    "lines": ["SUPERMARKET HEMAT", "MIE SEDAAP SOTO   20  3,000   60,000", "KECAP BANGO 520    4 24,500   98,000", "TOTAL ITEM 2", "TOTAL BELANJA    158,000"],
+    "items": [["MIE SEDAAP SOTO", 20, 3000], ["KECAP BANGO 520", 4, 24500]],
+    "total": 158000
+  },
+  {
+    "id": "07-qty-di-depan",
+    "judul": "Qty di depan nama, hanya jumlah (bon grosir)",
+    "lines": ["BON NO 0231", "2 GULA PASIR 1KG 34.000", "10 INDOMIE GORENG 31.000", "1 MINYAK BIMOLI 2L 38.500", "TOTAL 103.500"],
+    "items": [["GULA PASIR 1KG", 2, 17000], ["INDOMIE GORENG", 10, 3100], ["MINYAK BIMOLI 2L", 1, 38500]],
+    "total": 103500
+  },
+  {
+    "id": "08-diskon-barang",
+    "judul": "Diskon per barang di bawah barang",
+    "lines": ["SWALAYAN SENTOSA", "MINYAK 2L 2 x 34.000 68.000", "DISKON -4.000", "SUSU KOTAK 10 x 5.000 50.000", "DISC 10%", "GULA 1KG 1 x 17.500 17.500", "TOTAL 126.500"],
+    "items": [["MINYAK 2L", 2, 34000, 32000], ["SUSU KOTAK", 10, 5000, 4500], ["GULA 1KG", 1, 17500]],
+    "total": 126500
+  },
+  {
+    "id": "09-harga-strip-sen",
+    "judul": "Harga dengan ,- dan ,00",
+    "lines": ["TOKO BAROKAH", "BERAS 5KG 1 x 65.000,- 65.000,-", "SARDEN ABC 3 x 9.500,00 28.500,00", "TOTAL 93.500,-"],
+    "items": [["BERAS 5KG", 1, 65000], ["SARDEN ABC", 3, 9500]],
+    "total": 93500
+  },
+  {
+    "id": "10-pecahan-kg",
+    "judul": "Qty pecahan (timbang)",
+    "lines": ["PASAR INDUK", "BAWANG MERAH 1,5 KG x 36.000 54.000", "CABAI RAWIT 0,5 KG x 60.000 30.000", "TOTAL 84.000"],
+    "items": [["BAWANG MERAH", 1.5, 36000], ["CABAI RAWIT", 0.5, 60000]],
+    "total": 84000
+  },
+  {
+    "id": "11-tanpa-ribuan",
+    "judul": "Harga tanpa pemisah ribuan",
+    "lines": ["WARUNG IBU SRI", "TEH CELUP 5 x 4500 22500", "KOPI SACHET 12 x 1500 18000", "TOTAL 40500"],
+    "items": [["TEH CELUP", 5, 4500], ["KOPI SACHET", 12, 1500]],
+    "total": 40500
+  },
+  {
+    "id": "12-header-ramai",
+    "judul": "Header/footer ramai (alamat, NPWP, kasir, member)",
+    "lines": ["PT RITEL MAJU", "Jl. Raya Bogor KM 31 No. 21", "NPWP: 12.345.678.9-012.000", "Kasir: ANI   Struk: 0007788", "Tgl 06/12/2026 Jam 14:02", "SABUN CUCI 800G 2 x 21.000 42.000", "PASTA GIGI 190G 3 x 12.500 37.500", "SUBTOTAL 79.500", "PPN 0", "TOTAL 79.500", "BAYAR QRIS 79.500", "Member: 0812xxxx  Poin 12", "Terima kasih atas kunjungan Anda"],
+    "items": [["SABUN CUCI 800G", 2, 21000], ["PASTA GIGI 190G", 3, 12500]],
+    "total": 79500
+  },
+  {
+    "id": "13-salah-baca-ocr",
+    "judul": "Teks OCR kotor (O/0, l/1, T0TAL, ×)",
+    "lines": ["TOKO MURAH", "INDOMIE GRG 5 × 3.1OO 15.5OO", "GULA PSR 2 x l7.OOO 34.OOO", "T0TAL 49.5OO"],
+    "items": [["INDOMIE GRG", 5, 3100], ["GULA PSR", 2, 17000]],
+    "total": 49500
+  },
+  {
+    "id": "14-dus-isi",
+    "judul": "Satuan dus/karton/renteng",
+    "lines": ["AGEN SEMBAKO", "INDOMIE GRG 2 DUS x 115.000 230.000", "KOPI ABC 3 RTG x 12.000 36.000", "AQUA 600ML 1 KRT x 48.000 48.000", "TOTAL 314.000"],
+    "items": [["INDOMIE GRG", 2, 115000], ["KOPI ABC", 3, 12000], ["AQUA 600ML", 1, 48000]],
+    "total": 314000
+  },
+  {
+    "id": "15-harga-dulu",
+    "judul": "Harga satuan dulu, lalu qty (gaya POS tertentu)",
+    "lines": ["MITRA GROSIR", "INDOMIE GRG", "  3.100 x 40        124.000", "TEH BOTOL 450", "  3.800 x 24         91.200", "TOTAL               215.200"],
+    "items": [["INDOMIE GRG", 40, 3100], ["TEH BOTOL 450", 24, 3800]],
+    "total": 215200
+  },
+  {
+    "id": "16-tabel-no-urut",
+    "judul": "Nomor urut di depan (faktur)",
+    "lines": ["FAKTUR PENJUALAN", "No  Nama Barang       Qty  Harga    Jumlah", "1.  SUSU KENTAL MANIS  12  11.500  138.000", "2.  SIRUP ABC 460ML     6  17.000  102.000", "3.  SARDEN 155G        10   9.000   90.000", "TOTAL                            330.000"],
+    "items": [["SUSU KENTAL MANIS", 12, 11500], ["SIRUP ABC 460ML", 6, 17000], ["SARDEN 155G", 10, 9000]],
+    "total": 330000
+  }
+]

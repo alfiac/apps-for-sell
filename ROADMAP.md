@@ -14,6 +14,9 @@ Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 - [x] Angka salah baca dirapikan otomatis (3.5OO, l7.500, 3.500,-, 3.500,00, tanda ×, T0TAL)
 - [x] Saran qty bila subtotal habis dibagi harga (qty 6 terbaca 5)
 - [x] Diskon per barang (DISKON / DISC % / POT / HEMAT di bawah barang) → saran harga bersih
+- [x] Foto redup / berbintik dirapikan di HP lalu dibaca ulang bila OCR kurang yakin (redup 0% → 90%, docs/UJI-NOTA.md)
+- [x] Format nota tambahan: qty di depan (bon), harga dulu baru qty, faktur bernomor urut, JUMLAH sebagai total, koma ribuan
+- [x] 16 variasi nota sebagai tes otomatis (tests/fixtures/nota-variasi.json) + skrip uji OCR (scripts/uji-ocr)
 - [x] Pelacak selisih total nota: tebak qty kurang, harga salah satu digit, baris dobel, atau barang terlewat (tombol Pakai)
 - [x] Tabel nota editable, saran produk mirip, kamus alias (nama di nota → produk)
 - [x] Supplier sebagai data sendiri + saran nama

@@ -52,11 +52,14 @@ Bila lingkungan tidak punya internet (tidak bisa `npm install`), tulis di deskri
 
 ## Fokus pemilik
 
-**Pembacaan nota dan harga harus maksimal.** Logikanya ada di `src/legacy/core.js` (`rapikanAngka`, `parseLine`, `rowsFromLines`, `parseDiskon`, `detectTotal`, `cekHarga`, `cariSelisih`) dan tampil di `src/pages/nota.tsx`. Setiap perbaikan parser wajib ditambah contoh di `tests/nota-harga.test.js` atau `tests/dua-baris.test.js`, dan tidak boleh merusak nama barang (contoh: `B29`, `SOS`).
+**Pembacaan nota dan harga harus maksimal.** Logikanya ada di `src/legacy/core.js` (`rapikanAngka`, `parseLine`, `rowsFromLines`, `parseDiskon`, `detectTotal`, `cekHarga`, `cariSelisih`) dan tampil di `src/pages/nota.tsx`. Setiap perbaikan parser wajib ditambah contoh di `tests/nota-harga.test.js`, `tests/dua-baris.test.js`, atau sebagai variasi baru di `tests/fixtures/nota-variasi.json`, dan tidak boleh merusak nama barang (contoh: `B29`, `SOS`).
+
+Pembacaan nota **offline** (tesseract.js + `src/lib/pra-ocr.js` untuk merapikan foto redup + parser). Hasil uji dan pilihan online/offline: `docs/UJI-NOTA.md`. Uji OCR sungguhan: `bash scripts/uji-ocr/jalankan.sh` (butuh tesseract + Python). Jangan ubah foto jadi hitam-putih (threshold) sebelum OCR: di uji, hasilnya turun.
 
 Ide lanjutan untuk nota dan harga (belum dikerjakan):
 - Simpan koreksi angka yang sering terjadi per supplier (format nota tiap grosir beda).
-- Ambil `conf` (keyakinan OCR) per baris dari tesseract dan tandai baris yang ragu di tabel.
+- Tandai baris dengan `conf` (keyakinan OCR) rendah di tabel.
+- Tombol "Baca dengan AI (online)" sebagai cadangan untuk nota tulisan tangan (lihat `docs/UJI-NOTA.md`).
 - Diskon tingkat nota (setelah SUBTOTAL) dibagi rata ke barang.
 - Grafik riwayat harga per produk di detail produk.
 
