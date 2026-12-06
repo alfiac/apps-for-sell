@@ -53,3 +53,7 @@ export declare function buildBatalPayload(...args: any[]): any;
 export declare function validateBatalPayload(...args: any[]): any;
 export declare function applyBatal(...args: any[]): any;
 export declare const TOKO_KODE: any;
+export declare function rapikanAngka(...args: any[]): any;
+export declare function parseDiskon(...args: any[]): any;
+export declare function cekHarga(...args: any[]): any;
+export declare function cariSelisih(...args: any[]): any;

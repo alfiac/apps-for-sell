@@ -37,5 +37,26 @@
     "ket": "Cahaya tidak rata, sedikit buram. Uji koreksi per baris.",
     "total": 478500,
     "jumlah_barang": 4
+  },
+  {
+    "file": "nota-diskon-redup.jpg",
+    "judul": "Diskon per barang (redup)",
+    "ket": "Diskon di bawah barang, cahaya tidak rata dan berbintik. Gambar dirapikan otomatis sebelum dibaca.",
+    "total": 126500,
+    "jumlah_barang": 3
+  },
+  {
+    "file": "nota-harga-dulu.jpg",
+    "judul": "Harga dulu baru qty (miring)",
+    "ket": "Nama di atas, \"harga x qty\" di bawah. Foto agak miring.",
+    "total": 215200,
+    "jumlah_barang": 2
+  },
+  {
+    "file": "nota-qty-depan.jpg",
+    "judul": "Bon: qty di depan (buram)",
+    "ket": "\"2 GULA PASIR 34.000\": hanya jumlah, harga satuan dihitung otomatis. Sedikit buram.",
+    "total": 103500,
+    "jumlah_barang": 3
   }
 ]

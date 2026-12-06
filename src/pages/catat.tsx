@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { memo, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
+import { useShallow } from 'zustand/react/shallow';
 import { Camera, ImagePlus, RotateCcw } from 'lucide-react';
 import { PageLayout } from '@/components/app-shell';
 import { Card } from '@/components/ui/card';
@@ -14,7 +15,8 @@ import { cn } from '@/lib/utils';
 type Contoh = { file: string; files?: string[]; judul: string; ket: string };
 
 // Potongan gambar satu baris OCR, digambar dari foto aslinya
-function Potongan({ h, i }: { h: Halaman; i: number }) {
+// memo: tidak digambar ulang saat halaman ter-render karena hal lain
+const Potongan = memo(function Potongan({ h, i }: { h: Halaman; i: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const cv = ref.current;
@@ -31,10 +33,19 @@ function Potongan({ h, i }: { h: Halaman; i: number }) {
     cv.getContext('2d')?.drawImage(h.foto.bitmap, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
   }, [h, i]);
   return <canvas ref={ref} className="max-w-full rounded border border-[var(--border)] bg-white" aria-label={`Potongan gambar baris ${i + 1}`} />;
+});
+
+// Status OCR diperbarui setiap persen kemajuan: dipisah supaya hanya baris ini yang ter-render ulang
+function StatusOcr() {
+  const ocrStatus = useNota((s) => s.ocrStatus);
+  return ocrStatus ? <p role="status" className="rounded-xl bg-[var(--accent-soft)] px-3 py-2 text-sm">{ocrStatus}</p> : null;
 }
 
 export default function Catat() {
-  const { halaman, ocrStatus, manual, prosesFoto, resetFoto, ubahGt, setManual, bukaBaru, bukaKosong } = useNota();
+  const { halaman, manual, prosesFoto, resetFoto, ubahGt, setManual, bukaBaru, bukaKosong } = useNota(useShallow((s) => ({
+    halaman: s.halaman, manual: s.manual, prosesFoto: s.prosesFoto, resetFoto: s.resetFoto, ubahGt: s.ubahGt,
+    setManual: s.setManual, bukaBaru: s.bukaBaru, bukaKosong: s.bukaKosong,
+  })));
   const alias = useKulak((s) => s.db.alias);
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -124,7 +135,7 @@ export default function Catat() {
         </Card>
       )}
 
-      {ocrStatus ? <p role="status" className="rounded-xl bg-[var(--accent-soft)] px-3 py-2 text-sm">{ocrStatus}</p> : null}
+      <StatusOcr />
 
       {ocrMode ? (
         <Card title="Cek setiap baris">

@@ -17,7 +17,7 @@ export type Halaman = {
   ocr: { width: number; height: number; text: string; lines: BarisOcr[] } | null;
   gt: { text: string; abaikan: boolean; dup?: boolean }[];
 };
-export type Row = { teks: string; nama: string; qty: string; harga: string; peringatan?: string; saranHarga?: string };
+export type Row = { teks: string; nama: string; qty: string; harga: string; peringatan?: string; saranHarga?: string; saranQty?: string; diskon?: string };
 export type Editor = {
   mode: 'baru' | 'edit'; recId: number | null; rows: Row[]; supplier: string; tanggal: string; toko: Toko;
   totalNota: string; alasan: string; fotoUrls?: string[];
@@ -82,19 +82,36 @@ export const useNota = create<State>((set, get) => ({
     set({ ocrStatus: `Membaca foto ${no}… (pertama kali bisa lama, mesin OCR diunduh sekali)` });
     try {
       // mesin OCR dimuat saat dibutuhkan saja, supaya aplikasi cepat terbuka
-      const { default: Tesseract } = await import('tesseract.js');
-      const { data } = await Tesseract.recognize(hal.foto.blob, OCR_LANG, {
-        logger: (m) => {
-          if (m.status === 'recognizing text') set({ ocrStatus: `Membaca foto ${no}… ${Math.round(m.progress * 100)}%` });
-        },
-      });
-      const lines: BarisOcr[] = (data.lines ?? [])
-        .map((l) => ({
-          text: l.text.replace(/\s+/g, ' ').trim(),
-          conf: Math.round(l.confidence ?? 0),
-          bbox: [l.bbox.x0, l.bbox.y0, l.bbox.x1, l.bbox.y1].map(Math.round) as BarisOcr['bbox'],
-        }))
-        .filter((l) => l.text);
+      // perapian foto juga dimuat di sini saja, jadi tidak ikut bundle awal (Beranda/Stok memakai useNota)
+      const [{ default: Tesseract }, { BATAS_YAKIN, rataYakin, rapikanFoto }] = await Promise.all([import('tesseract.js'), import('@/lib/pra-ocr.js')]);
+      // baca satu gambar; skala = ukuran gambar ÷ ukuran foto (bbox dikembalikan ke ukuran foto)
+      const baca = async (gambar: Blob, skala: number, label: string) => {
+        const { data } = await Tesseract.recognize(gambar, OCR_LANG, {
+          logger: (m) => {
+            if (m.status === 'recognizing text') set({ ocrStatus: `${label}… ${Math.round(m.progress * 100)}%` });
+          },
+        });
+        const lines: BarisOcr[] = (data.lines ?? [])
+          .map((l) => ({
+            text: l.text.replace(/\s+/g, ' ').trim(),
+            conf: Math.round(l.confidence ?? 0),
+            bbox: [l.bbox.x0, l.bbox.y0, l.bbox.x1, l.bbox.y1].map((v) => Math.round(v / skala)) as BarisOcr['bbox'],
+          }))
+          .filter((l) => l.text);
+        return { text: data.text, lines };
+      };
+      let data = await baca(hal.foto.blob, 1, `Membaca foto ${no}`);
+      // foto redup / berbintik: keyakinan rendah → rapikan gambar di HP lalu baca ulang, pakai yang lebih yakin
+      let dirapikan = false;
+      if (rataYakin(data.lines) < BATAS_YAKIN) {
+        try {
+          set({ ocrStatus: `Foto ${no} kurang jelas, merapikan gambar lalu membaca ulang…` });
+          const rapi = await rapikanFoto(hal.foto.blob);
+          const ulang = await baca(rapi.blob, rapi.skala, `Membaca ulang foto ${no}`);
+          if (rataYakin(ulang.lines) > rataYakin(data.lines)) { data = ulang; dirapikan = true; }
+        } catch { /* tetap pakai hasil pertama */ }
+      }
+      const lines = data.lines;
       const halaman = get().halaman;
       const idx = halaman.indexOf(hal);
       const baru: Halaman = { ...hal, ocr: { width: hal.foto.width, height: hal.foto.height, text: data.text, lines }, gt: lines.map((l) => ({ text: l.text, abaikan: false })) };
@@ -108,7 +125,7 @@ export const useNota = create<State>((set, get) => ({
       set({
         halaman: halaman.map((h) => (h === hal ? baru : h)),
         ocrStatus: lines.length
-          ? `Foto ${no}: terbaca ${lines.length} baris${dup ? `, ${dup} baris sama dengan foto sebelumnya dilewati` : ''}. Cocokkan setiap baris dengan potongan gambarnya.`
+          ? `Foto ${no}: terbaca ${lines.length} baris${dirapikan ? ' (gambar dirapikan dulu karena kurang jelas)' : ''}${dup ? `, ${dup} baris sama dengan foto sebelumnya dilewati` : ''}. Cocokkan setiap baris dengan potongan gambarnya.`
           : `Foto ${no}: tidak ada teks terbaca. Ketik teks nota di bawah.`,
       });
     } catch (err) {
@@ -160,7 +177,7 @@ export const useNota = create<State>((set, get) => ({
     set({ editor: { ...ed, rows: ed.rows.map((row, x) => {
       if (x !== i) return row;
       const n = { ...row, ...r };
-      if (hapusPeringatan) { delete n.peringatan; delete n.saranHarga; }
+      if (hapusPeringatan) { delete n.peringatan; delete n.saranHarga; delete n.saranQty; }
       return n;
     }) } });
   },

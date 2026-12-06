@@ -36,6 +36,8 @@ src/
   lib/
     store.ts                      data di HP + antrean + semua aksi (simpan, edit, batal, ...)
     nota.ts                       nota yang sedang diinput: foto, OCR per baris, tabel
+    salin-db.js                   salinan db setelah berubah (supaya tampilan ikut ter-render)
+    pra-ocr.js                    rapikan foto redup sebelum OCR (dimuat saat memotret)
     api.ts, idb.ts, hitung.ts, menu.ts, tampilan.ts, bantuan-isi.js, utils.ts
   server/
     router.js                     /api/<modul>/<path>; path lama tetap dilayani
@@ -73,7 +75,7 @@ Belum dicoba di HP sungguhan: kamera, pasang PWA, dan offline lalu online lagi.
 
 Semua fitur yang ada di `main` sudah dipindah: foto, galeri, multi-foto, OCR per baris, ketik manual, tabel editable (saran mirip, saran harga, alias, supplier), peringatan tanggal/opname, edit + revisi, batalkan, antrean offline + foto susulan, stok A/B, opname, pindah, detail produk, batas minimum + perlu kulak, nilai stok (terakhir/rata-rata), laporan + CSV, master (cari, halaman, CSV, gabung, arsip, kosongkan simulasi), mode simulasi, contoh nota, bantuan, pengaturan (token, mode, teks, tema, posisi menu, pasang).
 
-Ditambah di cabang ini (belum ada di `main`): nota dua baris lebih tahan salah baca OCR (baris kosong, titik dan tanda kutip nyasar, qty tanpa x) dan peringatan harga beli naik (batas 5% / 10% / 20% / mati di Pengaturan, tampil di tabel nota dan saat simpan), serta barang rusak / hilang (tombol di detail produk, tabel `stok_keluar`, jenis mutasi `keluar`), dan kartu stok per produk (`GET /api/operasional/kartu-stok`, tombol di detail produk).
+Ditambah di cabang ini (belum ada di `main`): nota dua baris lebih tahan salah baca OCR (baris kosong, titik dan tanda kutip nyasar, qty tanpa x) dan peringatan harga beli naik (batas 5% / 10% / 20% / mati di Pengaturan, tampil di tabel nota dan saat simpan), serta barang rusak / hilang (tombol di detail produk, tabel `stok_keluar`, jenis mutasi `keluar`), dan kartu stok per produk (`GET /api/operasional/kartu-stok`, tombol di detail produk), serta pembacaan nota dan harga yang lebih teliti: angka salah baca dirapikan, diskon per barang, saran qty, cek harga per baris (terakhir, termurah, naik/turun, curiga salah baca), dan pelacak selisih total nota (`cekHarga`, `cariSelisih`, `parseDiskon` di `core.js`, tes di `tests/nota-harga.test.js`). Ditambah perapian foto redup sebelum OCR (`src/lib/pra-ocr.js`), format nota tambahan, dan 16 variasi nota sebagai tes (`tests/nota-variasi.test.js`, hasil uji di `docs/UJI-NOTA.md`). Semua jalan di HP tanpa endpoint baru.
 
 Fitur baru di ROADMAP (retur, utang, biaya tambahan, barang keluar, kartu stok, dan seterusnya) belum dikerjakan.
 

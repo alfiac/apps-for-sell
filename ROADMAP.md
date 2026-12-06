@@ -1,6 +1,6 @@
 # Checklist fitur Kulak Stok
 
-Fokus: **pembelian (kulakan)**, **stok Toko A / Toko B**, dan **monitor aset**. Diperbarui 5 Desember 2026.
+Fokus: **pembelian (kulakan)**, **stok Toko A / Toko B**, dan **monitor aset**. Diperbarui 6 Desember 2026.
 
 Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 
@@ -11,6 +11,13 @@ Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 - [x] OCR di HP + koreksi teks per baris dengan potongan gambar
 - [x] Parser format nota: satu baris, dua baris, satuan (KG, PCS, PAK), tanda @, Rp, subtotal
 - [x] Cek qty × harga = subtotal, saran harga, total nota terisi otomatis dan dibandingkan
+- [x] Angka salah baca dirapikan otomatis (3.5OO, l7.500, 3.500,-, 3.500,00, tanda ×, T0TAL)
+- [x] Saran qty bila subtotal habis dibagi harga (qty 6 terbaca 5)
+- [x] Diskon per barang (DISKON / DISC % / POT / HEMAT di bawah barang) → saran harga bersih
+- [x] Foto redup / berbintik dirapikan di HP lalu dibaca ulang bila OCR kurang yakin (redup 0% → 90%, docs/UJI-NOTA.md)
+- [x] Format nota tambahan: qty di depan (bon), harga dulu baru qty, faktur bernomor urut, JUMLAH sebagai total, koma ribuan
+- [x] 16 variasi nota sebagai tes otomatis (tests/fixtures/nota-variasi.json) + skrip uji OCR (scripts/uji-ocr)
+- [x] Pelacak selisih total nota: tebak qty kurang, harga salah satu digit, baris dobel, atau barang terlewat (tombol Pakai)
 - [x] Tabel nota editable, saran produk mirip, kamus alias (nama di nota → produk)
 - [x] Supplier sebagai data sendiri + saran nama
 - [x] Edit pembelian dengan alasan, before/after revisi
@@ -42,6 +49,7 @@ Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 - [x] Unduh CSV laporan pengeluaran
 - [x] Nilai stok (aset) per toko: qty × harga beli terakhir atau rata-rata
 - [x] Peringatan kenaikan harga beli di atas batas tertentu
+- [x] Cek harga per baris nota: harga terakhir, termurah + supplier, naik / turun, curiga salah baca (10× lipat), isi harga terakhir bila kosong
 - [ ] Ringkasan bulanan otomatis (PDF/WhatsApp)
 - [ ] Aset non-stok (rak, kulkas, timbangan): daftar, nilai, penyusutan sederhana
 
@@ -57,5 +65,6 @@ Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 ## 5. Nanti (setelah fitur di atas matang)
 
 - [x] Pindah ke framework (Vite + React, TypeScript) di cabang feat/framework-react; logika inti, SQL, dan test dipakai ulang
+- [x] Optimasi framework: render ulang tepat sasaran (store membuat referensi baru), cache cek harga per baris nota, status OCR terpisah, perapian foto dimuat saat memotret, library dipisah per chunk (6 Des 2026)
 - [ ] Pisahkan menjadi aplikasi sendiri bila modul aset/penjualan tumbuh besar
 - [ ] Database simulasi untuk link preview Vercel (Preview memakai branch Neon)

@@ -27,7 +27,7 @@ const toPrice = (s) => Number(String(s).replace(/[.,]/g, ''));
 const close = (prod, sub, qty = 1) => Math.abs(prod - sub) <= (Number.isInteger(qty) ? 1 : Math.max(1, sub * 0.005));
 
 function build(raw, nama, qty, harga, subtotal) {
-  nama = String(nama).trim();
+  nama = String(nama).trim().replace(/^\d{1,3}[.)]\s+(?=\S)/, '');
   if (!nama) return { raw, nama: raw, qty: null, harga: null, error: 'nama produk kosong' };
   if (!Number.isFinite(qty) || qty <= 0) return { raw, nama, qty: null, harga, error: 'qty harus > 0' };
   if (!Number.isFinite(harga) || harga < 0) return { raw, nama, qty, harga: null, error: 'harga tidak valid' };
@@ -37,12 +37,72 @@ function build(raw, nama, qty, harga, subtotal) {
   return { raw, nama, qty, harga, ...(subtotal != null ? { subtotal } : {}), error: null };
 }
 
+// qty × harga ≠ subtotal, tapi hanya beda satu digit: hampir pasti OCR salah baca (0 terbaca 9, dst.).
+// Baris tetap dipakai dengan peringatan + saran harga, bukan dibuang.
+function miripSalahBaca(qty, harga, sub) {
+  if (!(qty > 0) || !(harga >= 100) || !(sub >= 100)) return false;
+  const h = sub / qty;
+  return (Number.isInteger(h) && jarakDigit(h, harga) <= 1) || jarakDigit(Math.round(qty * harga), sub) <= 1;
+}
+
+// Rapikan angka yang salah baca OCR sebelum diparse. Sengaja hati-hati supaya nama barang tidak rusak:
+// - tanda kali "×" → "x"
+// - akhiran ",-" atau "=-" pada harga ("3.500,-") dibuang
+// - sen ",00"/".00" di belakang harga ("3.500,00", "3,500.00") dibuang
+// - huruf O/o → 0 dan l/I/| → 1 HANYA di dalam token berbentuk angka: ada pemisah ribuan
+//   ("l7.5OO" → "17.500") atau diawali angka ("35OO" → "3500"). Token seperti "B29" atau "SOS" tidak diubah.
+const RE_TOKEN_RIBUAN = /^[\dOolI|]{1,3}(?:[.,][\dOolI|]{3})+$/;
+const RE_TOKEN_DIGIT_O = /^\d[\dOo]+$/;
+const gantiHurufAngka = (t) => t.replace(/[Oo]/g, '0').replace(/[lI|]/g, '1');
+export function rapikanAngka(line) {
+  return String(line ?? '')
+    .replace(/×/g, ' x ')
+    .replace(/(^|\s)[|\]\[](?=\s|$)/g, ' ') // garis tepi nota terbaca "|"
+    .replace(/(\d)[)\]|](?=\s|$)/g, '$1') // "3.100)" → "3.100"
+    .replace(/(^|\s)R[nmo]\.?(?=\s*\d)/g, '$1Rp') // "Rn 29.000" → "Rp 29.000"
+    .replace(/(^|\s)(\d{1,3})\/(\d{3})(?=\s|$)/g, '$1$2.$3') // "36/000" → "36.000"
+    .replace(/(\d)\s*[,=]\s*-(?=\s|$)/g, '$1')
+    .replace(/(\d{1,3}(?:[.,]\d{3})+|\d{3,})[.,]00(?=\s|$)/g, '$1')
+    .split(/(\s+)/)
+    .map((t) => {
+      const inti = t.replace(/^(rp\.?)/i, '');
+      const awal = t.slice(0, t.length - inti.length);
+      if (!/\d/.test(inti)) return t;
+      if (RE_TOKEN_RIBUAN.test(inti)) return awal + gantiHurufAngka(inti);
+      if (RE_TOKEN_DIGIT_O.test(inti)) return awal + gantiHurufAngka(inti);
+      return t;
+    })
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Angka berbentuk ribuan ("3.100", "17,500"): hampir pasti harga, bukan qty.
+const bentukRibuan = (t) => /^\d{1,3}(?:[.,]\d{3})+$/.test(String(t));
+// "3.100 x 40" (harga dulu, lalu qty): tukar bila angka pertama berbentuk ribuan dan kedua qty wajar,
+// atau bila hanya urutan tertukar yang cocok dengan subtotal.
+function tukarHargaQty(a, b, sub) {
+  const qtyB = toQty(b);
+  const hargaA = toPrice(a);
+  if (!(qtyB > 0) || !(hargaA > 0)) return false;
+  if (sub != null) return !close(toQty(a) * toPrice(b), sub, toQty(a)) && close(qtyB * hargaA, sub, qtyB);
+  return bentukRibuan(a) && !bentukRibuan(b) && qtyB <= 1000;
+}
+
+// "2 GULA PASIR 1KG 34.000": qty di depan, angka terakhir = jumlah. Harga satuan = jumlah ÷ qty.
+const BULAN = /^(jan|feb|mar|apr|mei|may|jun|jul|agu|aug|sep|okt|oct|nov|des|dec)[a-z]*\b/i;
+const RE_QTY_DEPAN = /^(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:x\s+)?([a-z][^]*?)\s+(?:rp\.?\s*)?(\d[\d.,]*)$/i;
+
 export function parseLine(line) {
-  const s = String(line ?? '').replace(/\s+/g, ' ').trim();
+  const s = rapikanAngka(String(line ?? '').replace(/\s+/g, ' ').trim());
   if (!s) return null;
 
   let m = s.match(RE_SEP);
-  if (m) return build(s, m[1], toQty(m[2]), toPrice(m[3]), m[4] != null ? toPrice(m[4]) : null);
+  if (m) {
+    const sub = m[4] != null ? toPrice(m[4]) : null;
+    if (tukarHargaQty(m[2], m[3], sub)) return build(s, m[1], toQty(m[3]), toPrice(m[2]), sub);
+    return build(s, m[1], toQty(m[2]), toPrice(m[3]), sub);
+  }
 
   m = s.match(RE_TRIPLE);
   if (m) {
@@ -50,11 +110,25 @@ export function parseLine(line) {
     const harga = toPrice(m[3]);
     const sub = toPrice(m[4]);
     if (close(qty * harga, sub, qty)) return build(s, m[1], qty, harga, sub);
+    if (miripSalahBaca(qty, harga, sub)) return build(s, m[1], qty, harga, sub); // error subtotal → peringatan
     return { raw: s, nama: s, qty: null, harga: null, error: 'format tidak dikenali (contoh: "Nama 5 x 3500")' };
   }
 
+  // "1 MINYAK BIMOLI 21 38.500": qty di depan lebih masuk akal daripada nama yang diawali angka
+  const depan = s.match(RE_QTY_DEPAN);
   m = s.match(RE_PAIR);
-  if (m) return build(s, m[1], toQty(m[2]), toPrice(m[3]), null);
+  if (m && !(depan && /^\d{1,4}\s+[a-z]/i.test(m[1]))) return build(s, m[1], toQty(m[2]), toPrice(m[3]), null);
+
+  m = depan;
+  if (m && !isNonItemLine(s) && !BULAN.test(m[2])) {
+    const qty = toQty(m[1]);
+    const sub = toPrice(m[3]);
+    if (qty > 0 && sub >= 100 && sub >= qty) {
+      const harga = sub / qty;
+      if (Number.isInteger(harga)) return build(s, m[2], qty, harga, sub);
+      return { raw: s, nama: m[2].trim(), qty, harga: Math.round(harga), subtotal: sub, error: `jumlah ${sub} ÷ qty ${qty} tidak bulat` };
+    }
+  }
 
   return { raw: s, nama: s, qty: null, harga: null, error: 'format tidak dikenali (contoh: "Nama 5 x 3500")' };
 }
@@ -62,7 +136,7 @@ export function parseLine(line) {
 // Rapikan salah baca OCR umum di baris qty: tanda kutip nyasar ("KG’"), titik setelah qty ("2. KG"),
 // titik setelah tanda x ("x.17.500"), dan @ yang menempel pada angka ("1@").
 export function rapikanQtyLine(line) {
-  return String(line ?? '')
+  return rapikanAngka(line)
     .replace(/[’‘'`´"]/g, ' ')
     .replace(/(\d)\.(?=\s*[a-z])/gi, '$1 ')
     .replace(/([x@*])\.(?=\d)/gi, '$1 ')
@@ -78,13 +152,17 @@ const RE_QTY_TRIPLE = new RegExp(`^${NUM}\\s*(?:${UNIT}\\s*)?\\s+${PRICE}\\s+${P
 export function parseQtyLine(line) {
   const s = rapikanQtyLine(line);
   let m = s.match(RE_QTY_LINE);
-  if (m) return { qty: toQty(m[1]), harga: toPrice(m[2]), subtotal: m[3] != null ? toPrice(m[3]) : null };
+  if (m) {
+    const sub = m[3] != null ? toPrice(m[3]) : null;
+    if (tukarHargaQty(m[1], m[2], sub)) return { qty: toQty(m[2]), harga: toPrice(m[1]), subtotal: sub };
+    return { qty: toQty(m[1]), harga: toPrice(m[2]), subtotal: sub };
+  }
   m = s.match(RE_QTY_TRIPLE);
   if (m) {
     const qty = toQty(m[1]);
     const harga = toPrice(m[2]);
     const sub = toPrice(m[3]);
-    if (close(qty * harga, sub, qty)) return { qty, harga, subtotal: sub };
+    if (close(qty * harga, sub, qty) || miripSalahBaca(qty, harga, sub)) return { qty, harga, subtotal: sub };
   }
   return null;
 }
@@ -444,18 +522,24 @@ export function fromServerState(state) {
 // ---------- v0.4: baris nota, alias, kemiripan, dataset ----------
 
 // Baris yang bukan barang (total, pembayaran, kasir, dsb.)
-const NON_ITEM = /\b(sub\s*total|grand\s*total|total|tunai|cash|kembali(an)?|bayar|ppn|pajak|diskon|disc|kasir|tanggal|tgl|jam|terima\s*kasih|npwp|telp|hp|wa|struk|no\.?\s*nota|jl|jln|jalan|alamat)\b/i;
+const NON_ITEM = /\b(sub\s*t[o0]ta[l1i|]|grand\s*t[o0]ta[l1i|]|t[o0]ta[l1i|]|potongan|jumlah|jml|member|poin|point|qris|debit|edc|tunai|cash|kembali(an)?|bayar|ppn|pajak|diskon|disc|kasir|tanggal|tgl|jam|terima\s*kasih|npwp|telp|hp|wa|struk|no\.?\s*nota|jl|jln|jalan|alamat)\b/i;
+
+// Tanggal tertulis: "12 Desember 2026", "06 Des 26", "6-Des-2026"
+const TANGGAL = /\b\d{1,2}[\s/-]+(jan|feb|mar|apr|mei|jun|jul|agu|agt|aug|sep|okt|oct|nov|des|dec)[a-z]*\.?[\s/-]+\d{2,4}\b/i;
 
 export function isNonItemLine(line) {
-  return NON_ITEM.test(String(line ?? ''));
+  const s = String(line ?? '');
+  return NON_ITEM.test(s) || TANGGAL.test(s);
 }
 
 // Total di nota: baris "TOTAL ..." / "GRAND TOTAL ..." (bukan subtotal), angka terakhir di baris itu.
 export function detectTotal(lines) {
   let found = null;
   for (const raw of lines) {
-    const s = String(raw ?? '');
-    if (!/\b(grand\s*)?total\b/i.test(s) || /\bsub\s*total\b/i.test(s)) continue;
+    const s = rapikanAngka(raw);
+    // "TOTAL" sering salah baca: T0TAL, TOTAI, TOTA1. "JUMLAH" juga dipakai sebagai total di faktur.
+    if (!/\b((grand\s*)?t[o0]ta[l1i|](?![a-z])|jumlah|jml)/i.test(s) || /\bsub\s*t[o0]ta[l1i|]/i.test(s)) continue;
+    if (/t[o0]ta[l1i|]\s*(item|qty|barang|jenis)/i.test(s)) continue; // "TOTAL ITEM 2" bukan uang
     const nums = s.match(/\d[\d.,]*/g);
     if (!nums) continue;
     const n = parseAngka(nums[nums.length - 1]);
@@ -495,28 +579,73 @@ export function bestMatch(nama, produkList, min = 0.7) {
   return best;
 }
 
+// Baris diskon satu barang, mis. "DISKON -1.000", "DISC 10%", "POT. 500", "HEMAT Rp 2.000".
+// Hasil: { rupiah } atau { persen }, selain itu null.
+const RE_DISKON = /^(?:diskon|disc|dis|potongan|pot|hemat|promo)\b\.?[^\d%-]*-?\s*(?:rp\.?\s*)?(\d[\d.,]*)\s*(%)?\s*-?$/i;
+export function parseDiskon(line) {
+  const m = rapikanAngka(line).match(RE_DISKON);
+  if (!m) return null;
+  if (m[2]) {
+    const persen = Number(m[1].replace(',', '.'));
+    return persen > 0 && persen < 100 ? { persen } : null;
+  }
+  const rupiah = toPrice(m[1]);
+  return rupiah > 0 ? { rupiah } : null;
+}
+
 // Baris teks nota -> baris tabel. Baris bukan barang dilewati.
 // alias: { [aliasKey]: namaProduk } — nama di nota yang sudah pernah dipetakan ke produk.
+// Saran yang ikut di baris (ditampilkan sebagai tombol, tidak diterapkan otomatis):
+//   saranHarga  subtotal ÷ qty bila qty × harga ≠ subtotal, atau harga bersih setelah diskon
+//   saranQty    subtotal ÷ harga bila hasilnya bulat (qty yang salah baca, mis. 6 terbaca 5)
+//   diskon      potongan rupiah untuk barang ini (dari baris DISKON tepat di bawahnya)
 export function rowsFromLines(lines, alias = {}) {
   const rows = [];
   const list = lines.map((l) => String(l ?? ''));
-  // saran harga bila subtotal tidak cocok: subtotal ÷ qty (hanya bila hasilnya bulat)
-  const saranHarga = (qty, sub) => (sub != null && qty > 0 && Number.isInteger(sub / qty) ? sub / qty : null);
+  const bulat = (n) => Number.isFinite(n) && n > 0 && Math.abs(n - Math.round(n)) < 1e-9;
+  let barisTerakhir = -1; // indeks baris teks terakhir yang menjadi barang (untuk menempelkan diskon)
   const push = (teks, qty, harga, peringatan, sub) => {
     const mapped = alias[normKey(teks)];
-    rows.push({
+    const row = {
       teks,
       nama: mapped ?? teks,
       qty: qty == null ? '' : String(qty),
       harga: harga == null ? '' : String(harga),
-      ...(peringatan ? { peringatan } : {}),
-      ...(peringatan && saranHarga(qty, sub) != null && saranHarga(qty, sub) !== harga ? { saranHarga: String(saranHarga(qty, sub)) } : {}),
-    });
+    };
+    if (peringatan) {
+      row.peringatan = peringatan;
+      if (sub != null && qty > 0 && bulat(sub / qty) && sub / qty !== harga) row.saranHarga = String(sub / qty);
+      if (sub != null && harga > 0 && bulat(sub / harga) && sub / harga !== qty) row.saranQty = String(sub / harga);
+    }
+    rows.push(row);
   };
   for (let i = 0; i < list.length; i++) {
+    // diskon tepat di bawah sebuah barang (boleh dipisah baris kosong): tempelkan ke barang itu
+    const dis = parseDiskon(list[i]);
+    if (dis) {
+      const row = rows.at(-1);
+      const antara = list.slice(barisTerakhir + 1, i).every((l) => !l.trim());
+      if (row && barisTerakhir >= 0 && antara) {
+        const qty = parseAngka(row.qty, { desimal: true });
+        const harga = parseAngka(row.harga);
+        if (Number.isFinite(qty) && Number.isFinite(harga) && qty > 0) {
+          const kotor = qty * harga;
+          const rp = dis.rupiah ?? Math.round((kotor * dis.persen) / 100);
+          if (rp < kotor) {
+            row.diskon = String(rp);
+            row.peringatan = `diskon Rp ${rp.toLocaleString('id-ID')} di nota${dis.persen ? ` (${dis.persen}%)` : ''}`;
+            const bersih = (kotor - rp) / qty;
+            row.saranHarga = String(bulat(bersih) ? bersih : Math.round(bersih));
+          }
+        }
+        barisTerakhir = i;
+      }
+      continue;
+    }
     const p = parseLine(list[i]);
     if (!p) continue;
     if (isNonItemLine(p.raw)) continue;
+    const sebelum = rows.length;
 
     // format dua baris: nama di baris ini, "5 x 3.500 17.500" di baris berikutnya
     if (p.error && /[a-z]/i.test(p.raw)) {
@@ -528,12 +657,14 @@ export function rowsFromLines(lines, alias = {}) {
         const beda = next.subtotal != null && !close(next.qty * next.harga, next.subtotal, next.qty);
         push(nama, next.qty, next.harga, beda ? `qty × harga ≠ subtotal di nota (${next.subtotal})` : null, next.subtotal);
         i = j;
+        barisTerakhir = j;
         continue;
       }
     }
     // qty dan harga terbaca tetapi subtotal di nota tidak cocok: tampilkan sebagai peringatan
     if (p.error && p.qty != null && p.harga != null) {
       push(p.nama, p.qty, p.harga, `qty × harga ≠ subtotal di nota (${p.subtotal})`, p.subtotal);
+      barisTerakhir = i;
       continue;
     }
     // baris tak terbaca tetap ditampilkan bila mirip barang: ada huruf, minimal dua angka (qty dan harga),
@@ -544,6 +675,7 @@ export function rowsFromLines(lines, alias = {}) {
     }
     if (p.error) push(p.raw, null, null);
     else push(p.nama, p.qty, p.harga);
+    if (rows.length > sebelum) barisTerakhir = i;
   }
   return rows;
 }
@@ -772,6 +904,105 @@ export function kenaikanHarga(pembelian, produk, harga, batasPersen, kecualiId =
   if (!dari || dari <= 0) return null;
   const persen = ((harga - dari) / dari) * 100;
   return persen >= batasPersen ? { dari, persen: Math.round(persen * 10) / 10 } : null;
+}
+
+// ---------- Cek harga satu baris nota ----------
+// Bandingkan harga di nota dengan riwayat beli produk itu. Hasil:
+//   terakhir   harga beli terakhir (null bila belum pernah beli)
+//   termurah   { harga, supplier, tanggal } harga terendah dalam riwayat (paling baru bila sama)
+//   naik/turun { dari, persen } bila berubah >= batasPersen dari harga terakhir
+//   salahBaca  { saran } bila harga 5× lebih besar / kecil dari terakhir: kemungkinan OCR salah
+//              baca nol (15.000 terbaca 150.000 / 1.500). saran = harga × 10^k yang paling dekat.
+// batasPersen 0 = naik/turun dimatikan (salahBaca tetap dicek). kecualiId: pembelian yang sedang diedit.
+export function cekHarga(pembelian, produk, harga, { batasPersen = 10, kecualiId = null } = {}) {
+  const hasil = { terakhir: null, termurah: null, naik: null, turun: null, salahBaca: null };
+  if (!produk) return hasil;
+  const daftar = kecualiId == null ? pembelian : (pembelian ?? []).filter((p) => p.id !== kecualiId);
+  const d = detailProduk(daftar, produk);
+  if (!d.riwayat.length) return hasil;
+  hasil.terakhir = d.hargaTerakhir;
+  for (const r of d.riwayat) {
+    // riwayat terurut terbaru dulu: pakai < supaya yang paling baru menang bila harganya sama
+    if (r.harga > 0 && (!hasil.termurah || r.harga < hasil.termurah.harga)) hasil.termurah = { harga: r.harga, supplier: r.supplier, tanggal: r.tanggal };
+  }
+  const dari = hasil.terakhir;
+  if (!Number.isFinite(harga) || harga <= 0 || !(dari > 0)) return hasil;
+  const rasio = harga / dari;
+  if (rasio >= 5 || rasio <= 0.2) {
+    let saran = null;
+    for (const k of [-3, -2, -1, 1, 2, 3]) {
+      const c = harga * 10 ** k;
+      if (!Number.isInteger(c) || c <= 0) continue;
+      const jarak = Math.abs(Math.log(c / dari));
+      if (jarak <= Math.log(2) && (!saran || jarak < saran.jarak)) saran = { harga: c, jarak };
+    }
+    hasil.salahBaca = { saran: saran ? saran.harga : null };
+    return hasil;
+  }
+  const persen = Math.round(((harga - dari) / dari) * 1000) / 10;
+  if (batasPersen > 0 && persen >= batasPersen) hasil.naik = { dari, persen };
+  if (batasPersen > 0 && persen <= -batasPersen) hasil.turun = { dari, persen: -persen };
+  return hasil;
+}
+
+// Jarak edit dua teks angka (Levenshtein), untuk mengenali satu digit salah baca.
+function jarakDigit(a, b) {
+  const s = String(a);
+  const t = String(b);
+  const prev = Array.from({ length: t.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= s.length; i++) {
+    let diag = prev[0];
+    prev[0] = i;
+    for (let j = 1; j <= t.length; j++) {
+      const tmp = prev[j];
+      prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, diag + (s[i - 1] === t[j - 1] ? 0 : 1));
+      diag = tmp;
+    }
+  }
+  return prev[t.length];
+}
+
+// ---------- Lacak selisih total nota ----------
+// rows: baris editor { nama, qty, harga } (teks). selisih = total di nota − total hitungan.
+// Mencari penjelasan yang paling mungkin, masing-masing dengan aksi yang bisa diterapkan:
+//   { jenis: 'qty',   i, nilai, teks }  qty satu barang kurang/lebih (selisih habis dibagi harga)
+//   { jenis: 'harga', i, nilai, teks }  harga satu barang salah baca satu digit
+//   { jenis: 'dobel', i, teks }         satu baris terhitung dua kali (selisih = −subtotal baris itu)
+//   { jenis: 'terlewat', nilai, teks }  ada barang yang belum masuk tabel senilai selisih
+// Maksimal `maks` saran, yang paling meyakinkan dulu.
+export function cariSelisih(rows, selisih, maks = 3) {
+  if (!Number.isFinite(selisih) || Math.abs(selisih) < 1) return [];
+  const out = [];
+  const items = rows.map((r, i) => {
+    const qty = parseAngka(r.qty, { desimal: true });
+    const harga = parseAngka(r.harga);
+    const ok = Number.isFinite(qty) && qty > 0 && Number.isFinite(harga) && harga > 0 && String(r.nama ?? '').trim();
+    return ok ? { i, nama: String(r.nama).trim(), qty, harga } : null;
+  }).filter(Boolean);
+  const rp = (n) => `Rp ${Math.round(n).toLocaleString('id-ID')}`;
+  // baris dobel: dua baris dengan nama, qty, dan harga sama, dan selisih = −subtotal
+  for (const it of items) {
+    if (Math.abs(selisih + it.qty * it.harga) < 1 && items.some((o) => o.i < it.i && normKey(o.nama) === normKey(it.nama) && o.qty === it.qty && o.harga === it.harga)) {
+      out.push({ jenis: 'dobel', i: it.i, teks: `${it.nama} tercatat dua kali? Hapus baris ${it.i + 1}` });
+    }
+  }
+  for (const it of items) {
+    const d = selisih / it.harga;
+    if (Number.isInteger(d) && it.qty + d > 0 && Math.abs(d) <= Math.max(3, it.qty)) {
+      out.push({ jenis: 'qty', i: it.i, nilai: it.qty + d, teks: `qty ${it.nama} mungkin ${it.qty + d}, bukan ${it.qty}` });
+    }
+  }
+  for (const it of items) {
+    const h = it.harga + selisih / it.qty;
+    if (Number.isInteger(h) && h > 0 && jarakDigit(h, it.harga) === 1) {
+      out.push({ jenis: 'harga', i: it.i, nilai: h, teks: `harga ${it.nama} mungkin ${h.toLocaleString('id-ID')}, bukan ${it.harga.toLocaleString('id-ID')}` });
+    }
+  }
+  // urutan: dobel, lalu qty dengan perubahan terkecil, lalu harga. "terlewat" selalu ikut di akhir bila kurang.
+  const urut = (x) => ({ dobel: 0, qty: 1, harga: 2 })[x.jenis] * 1000 + (x.jenis === 'qty' ? Math.abs(x.nilai - items.find((it) => it.i === x.i).qty) : 0);
+  const pilihan = out.sort((a, b) => urut(a) - urut(b)).slice(0, selisih > 0 ? maks - 1 : maks);
+  if (selisih > 0) pilihan.push({ jenis: 'terlewat', nilai: selisih, teks: `atau ada barang belum masuk tabel senilai ${rp(selisih)}` });
+  return pilihan;
 }
 
 // ---------- Detail produk ----------

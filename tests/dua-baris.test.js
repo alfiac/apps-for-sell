@@ -9,7 +9,9 @@ test('parseQtyLine: salah baca OCR dirapikan', () => {
 
 test('parseQtyLine: tanpa x diterima bila qty × harga = subtotal', () => {
   assert.deepEqual(parseQtyLine('5 3.500 17.500'), { qty: 5, harga: 3500, subtotal: 17500 });
-  assert.equal(parseQtyLine('5 3.500 18.000'), null);
+  assert.equal(parseQtyLine('5 3.500 90.000'), null); // jauh beda: bukan baris barang
+  // beda satu digit (OCR salah baca): diterima, nanti tampil dengan peringatan + saran harga
+  assert.deepEqual(parseQtyLine('5 3.500 18.000'), { qty: 5, harga: 3500, subtotal: 18000 });
   assert.equal(parseQtyLine('TOTAL 45.000'), null);
 });
 
