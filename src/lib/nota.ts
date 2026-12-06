@@ -17,7 +17,7 @@ export type Halaman = {
   ocr: { width: number; height: number; text: string; lines: BarisOcr[] } | null;
   gt: { text: string; abaikan: boolean; dup?: boolean }[];
 };
-export type Row = { teks: string; nama: string; qty: string; harga: string; peringatan?: string; saranHarga?: string };
+export type Row = { teks: string; nama: string; qty: string; harga: string; peringatan?: string; saranHarga?: string; saranQty?: string; diskon?: string };
 export type Editor = {
   mode: 'baru' | 'edit'; recId: number | null; rows: Row[]; supplier: string; tanggal: string; toko: Toko;
   totalNota: string; alasan: string; fotoUrls?: string[];
@@ -160,7 +160,7 @@ export const useNota = create<State>((set, get) => ({
     set({ editor: { ...ed, rows: ed.rows.map((row, x) => {
       if (x !== i) return row;
       const n = { ...row, ...r };
-      if (hapusPeringatan) { delete n.peringatan; delete n.saranHarga; }
+      if (hapusPeringatan) { delete n.peringatan; delete n.saranHarga; delete n.saranQty; }
       return n;
     }) } });
   },

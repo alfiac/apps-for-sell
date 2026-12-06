@@ -43,7 +43,12 @@ export const BANTUAN = {
     ],
     tips: [
       'Tombol <b>mirip: ...?</b> mengganti nama dengan barang yang sudah pernah dibeli.',
-      'Tombol <b>harga mungkin ...?</b> muncul bila angka di nota tidak cocok.',
+      'Tombol <b>harga mungkin ...?</b> atau <b>qty mungkin ...?</b> muncul bila qty × harga tidak sama dengan jumlah di nota.',
+      'Ada <b>diskon</b> di bawah barang? Tekan <b>pakai harga bersih ...?</b> supaya harga beli sudah dipotong diskon.',
+      'Harga kosong? Tekan <b>pakai harga terakhir ...?</b>.',
+      'Label merah <b>harga jauh dari biasanya</b> biasanya karena nol terbaca kurang atau lebih. Tekan <b>mungkin ...?</b> untuk membetulkan.',
+      'Label <b>termurah ... di ...</b> menunjukkan toko grosir yang pernah menjual barang itu lebih murah.',
+      'Total hitungan beda dengan nota? Di bawah total ada tebakan baris yang salah. Tekan <b>Pakai</b> bila cocok.',
       'Lupa satu barang? Tekan <b>+ Tambah barang</b>.',
     ],
   },

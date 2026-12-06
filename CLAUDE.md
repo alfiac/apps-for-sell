@@ -50,6 +50,16 @@ npm run dev        # cek di browser, pakai mode simulasi
 
 Bila lingkungan tidak punya internet (tidak bisa `npm install`), tulis di deskripsi PR bahwa tes dan build belum dijalankan.
 
+## Fokus pemilik
+
+**Pembacaan nota dan harga harus maksimal.** Logikanya ada di `src/legacy/core.js` (`rapikanAngka`, `parseLine`, `rowsFromLines`, `parseDiskon`, `detectTotal`, `cekHarga`, `cariSelisih`) dan tampil di `src/pages/nota.tsx`. Setiap perbaikan parser wajib ditambah contoh di `tests/nota-harga.test.js` atau `tests/dua-baris.test.js`, dan tidak boleh merusak nama barang (contoh: `B29`, `SOS`).
+
+Ide lanjutan untuk nota dan harga (belum dikerjakan):
+- Simpan koreksi angka yang sering terjadi per supplier (format nota tiap grosir beda).
+- Ambil `conf` (keyakinan OCR) per baris dari tesseract dan tandai baris yang ragu di tabel.
+- Diskon tingkat nota (setelah SUBTOTAL) dibagi rata ke barang.
+- Grafik riwayat harga per produk di detail produk.
+
 ## Pekerjaan berikutnya (urutan disarankan)
 
 1. **Uji preview Vercel cabang React**, lalu merge ke `main` (langkah ada di `MIGRASI.md`). Cek juga di HP sungguhan: kamera, pasang PWA, offline lalu online.

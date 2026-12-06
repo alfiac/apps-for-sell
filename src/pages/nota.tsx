@@ -9,14 +9,30 @@ import { Field, Input } from '@/components/ui/input';
 import { Chip, Seg } from '@/components/ui/seg';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { GambarFoto } from '@/components/foto-nota';
-import { bestMatch, kenaikanHarga, normKey, parseAngka, peringatanNota, summarizeRows, validateRow } from '@/legacy/core.js';
+import { bestMatch, cariSelisih, cekHarga, normKey, parseAngka, peringatanNota, summarizeRows, validateRow } from '@/legacy/core.js';
 import { bacaBatasNaik } from '@/lib/tampilan';
 import { useNota, type Row } from '@/lib/nota';
 import { produkAktif, useKulak, type InputNota, type Item, type Toko } from '@/lib/store';
 import { angka, cn, hariIni, rupiah } from '@/lib/utils';
 
-type Naik = { dari: number; persen: number } | null;
-const teksNaik = (nama: string, n: NonNullable<Naik>, harga: number) => `${nama}: harga naik ${n.persen}% (terakhir ${angka(n.dari)}, sekarang ${angka(harga)})`;
+type Ubah = { dari: number; persen: number } | null;
+type CekHarga = {
+  terakhir: number | null;
+  termurah: { harga: number; supplier: string; tanggal: string } | null;
+  naik: Ubah; turun: Ubah;
+  salahBaca: { saran: number | null } | null;
+};
+type SaranSelisih = { jenis: 'qty' | 'harga' | 'dobel' | 'terlewat'; i?: number; nilai?: number; teks: string };
+
+// Peringatan harga untuk dialog "Periksa dulu" sebelum simpan
+function teksHarga(nama: string, c: CekHarga, harga: number): string | null {
+  if (c.salahBaca) return `${nama}: harga ${angka(harga)} jauh dari biasanya (terakhir ${angka(c.terakhir)}). Mungkin salah baca${c.salahBaca.saran ? `, seharusnya ${angka(c.salahBaca.saran)}?` : '.'}`;
+  if (c.naik) return `${nama}: harga naik ${c.naik.persen}% (terakhir ${angka(c.naik.dari)}, sekarang ${angka(harga)})`;
+  if (c.turun) return `${nama}: harga turun ${c.turun.persen}% (terakhir ${angka(c.turun.dari)}, sekarang ${angka(harga)}). Pastikan tidak salah baca.`;
+  return null;
+}
+
+const tombolSaran = 'rounded-full border border-[var(--accent)] px-2 py-0.5 text-[var(--accent)]';
 
 const rowToItem = (row: Row): Item => {
   const nama = String(row.nama).trim();
@@ -49,9 +65,17 @@ export default function Nota() {
   const s = summarizeRows(editor.rows, editor.totalNota) as { total: number; selisih: number | null; errors: number; totalNota: number | null };
   const kosong = editor.rows.length === 0;
   const batasNaik = bacaBatasNaik();
-  const naikRow = (row: Row): Naik => {
+  const cekRow = (row: Row): CekHarga => {
     const p = Object.values(db.produk).find((x) => x.key === normKey(row.nama));
-    return kenaikanHarga(db.pembelian, p, parseAngka(row.harga), batasNaik, isEdit ? editor!.recId : null) as Naik;
+    return cekHarga(db.pembelian, p, parseAngka(row.harga), { batasPersen: batasNaik, kecualiId: isEdit ? editor!.recId : null }) as CekHarga;
+  };
+  // saran untuk selisih total nota (hanya bila semua baris sudah benar, supaya tidak menebak dari baris rusak)
+  const saranSelisih = s.errors === 0 && s.selisih != null ? (cariSelisih(editor.rows, s.selisih) as SaranSelisih[]) : [];
+  const terapkanSaran = (x: SaranSelisih) => {
+    if (x.i == null) return;
+    if (x.jenis === 'qty') setRow(x.i, { qty: String(x.nilai) }, true);
+    else if (x.jenis === 'harga') setRow(x.i, { harga: String(x.nilai) }, true);
+    else if (x.jenis === 'dobel') hapusRow(x.i);
   };
   const daftarFoto = isEdit ? editor.fotoUrls ?? [] : halaman.map((h) => h.foto.url);
 
@@ -80,7 +104,8 @@ export default function Nota() {
     };
     // peringatan: tanggal mundur / masa depan, dan produk yang sudah di-opname setelah tanggal nota
     const peringatan = peringatanNota({ tanggal: input.tanggal, toko: input.tokoSimpan, items }, db.opname, hariIni()) as string[];
-    editor!.rows.forEach((row, i) => { const n = naikRow(row); if (n) peringatan.push(teksNaik(items[i].nama, n, items[i].harga)); });
+    editor!.rows.forEach((row, i) => { const t = teksHarga(items[i].nama, cekRow(row), items[i].harga); if (t) peringatan.push(t); });
+    if (s.selisih != null && Math.abs(s.selisih) >= 1) peringatan.push(`Total hitungan beda ${rupiah(Math.abs(s.selisih))} dari total di nota.`);
     if (peringatan.length) setCek({ peringatan, lanjut: jalankan });
     else jalankan();
   }
@@ -120,7 +145,8 @@ export default function Nota() {
             const lama = Object.values(db.produk).some((p) => p.key === normKey(row.nama));
             const saran = !err.nama && !lama ? (bestMatch(row.nama, produkList) as { nama: string } | null) : null;
             const it = first ? null : rowToItem(row);
-            const naik = first ? null : naikRow(row);
+            const c = cekRow(row);
+            const hargaKosong = Boolean(err.harga) && !String(row.harga).trim();
             const showTeks = row.teks && normKey(row.teks) !== normKey(row.nama);
             const merah = (f: 'nama' | 'qty' | 'harga') => (err[f] ? 'border-[var(--danger)]' : '');
             return (
@@ -146,8 +172,16 @@ export default function Nota() {
                   {first ? <Chip tone="bad">{first}</Chip> : lama ? <Chip tone="ok">produk lama</Chip> : <Chip tone="new">produk baru</Chip>}
                   {saran ? <button type="button" className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[var(--accent)]" onClick={() => setRow(i, { teks: row.teks || row.nama, nama: saran.nama })}>mirip: {saran.nama}?</button> : null}
                   {!first && row.peringatan ? <Chip tone="warn">{row.peringatan}</Chip> : null}
-                  {!first && naik ? <Chip tone="warn">harga naik {naik.persen}% (terakhir {angka(naik.dari)})</Chip> : null}
-                  {!first && row.peringatan && row.saranHarga ? <button type="button" className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[var(--accent)]" onClick={() => setRow(i, { harga: row.saranHarga! }, true)}>harga mungkin {angka(Number(row.saranHarga))}?</button> : null}
+                  {!first && row.peringatan && row.saranHarga ? <button type="button" className={tombolSaran} onClick={() => setRow(i, { harga: row.saranHarga! }, true)}>{row.diskon ? `pakai harga bersih ${angka(Number(row.saranHarga))}?` : `harga mungkin ${angka(Number(row.saranHarga))}?`}</button> : null}
+                  {!first && row.peringatan && row.saranQty ? <button type="button" className={tombolSaran} onClick={() => setRow(i, { qty: row.saranQty! }, true)}>qty mungkin {row.saranQty}?</button> : null}
+                  {!first && c.salahBaca ? <Chip tone="bad">harga jauh dari biasanya (terakhir {angka(c.terakhir)})</Chip> : null}
+                  {!first && c.salahBaca?.saran ? <button type="button" className={tombolSaran} onClick={() => setRow(i, { harga: String(c.salahBaca!.saran) }, true)}>mungkin {angka(c.salahBaca.saran)}?</button> : null}
+                  {!first && c.naik ? <Chip tone="warn">harga naik {c.naik.persen}% (terakhir {angka(c.naik.dari)})</Chip> : null}
+                  {!first && c.turun ? <Chip tone="warn">harga turun {c.turun.persen}% (terakhir {angka(c.turun.dari)})</Chip> : null}
+                  {hargaKosong && c.terakhir ? <button type="button" className={tombolSaran} onClick={() => setRow(i, { harga: String(c.terakhir) }, true)}>pakai harga terakhir {angka(c.terakhir)}?</button> : null}
+                  {!first && !c.salahBaca && !c.naik && !c.turun && c.terakhir != null && c.terakhir !== parseAngka(row.harga) ? <Chip>terakhir {angka(c.terakhir)}</Chip> : null}
+                  {!first && c.termurah && c.termurah.harga < parseAngka(row.harga) ? <Chip>termurah {angka(c.termurah.harga)}{c.termurah.supplier ? ` di ${c.termurah.supplier}` : ''}</Chip> : null}
+                  {row.diskon && !row.peringatan ? <Chip>diskon {angka(Number(row.diskon))} di nota</Chip> : null}
                 </div>
               </li>
             );
@@ -159,7 +193,19 @@ export default function Nota() {
       <Card>
         <div className="flex items-center justify-between"><span className="text-sm text-[var(--muted)]">Total hitungan</span><b className="text-xl tabular-nums">{rupiah(s.total)}</b></div>
         {s.selisih != null && Math.abs(s.selisih) >= 1 ? (
-          <p className="mt-2 rounded-xl bg-[var(--danger)]/10 p-2 text-sm text-[var(--danger)]">Selisih {rupiah(Math.abs(s.selisih))}: total hitungan {s.selisih > 0 ? 'lebih kecil' : 'lebih besar'} dari nota. Cek baris yang terlewat atau salah baca.</p>
+          <div className="mt-2 rounded-xl bg-[var(--danger)]/10 p-2 text-sm text-[var(--danger)]">
+            <p>Selisih {rupiah(Math.abs(s.selisih))}: total hitungan {s.selisih > 0 ? 'lebih kecil' : 'lebih besar'} dari nota. Cek baris yang terlewat atau salah baca.</p>
+            {saranSelisih.length ? (
+              <ul className="mt-2 flex flex-col gap-1 text-[var(--foreground)]">
+                {saranSelisih.map((x) => (
+                  <li key={x.teks} className="flex flex-wrap items-center gap-2">
+                    <span>{x.jenis === 'terlewat' ? x.teks : `Mungkin: ${x.teks}`}</span>
+                    {x.i != null ? <button type="button" className={tombolSaran} onClick={() => terapkanSaran(x)}>{x.jenis === 'dobel' ? 'Hapus' : 'Pakai'}</button> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
         ) : null}
         {isEdit ? <div className="mt-3"><Field label="Alasan edit (wajib)"><Input value={editor.alasan} onChange={(e) => setEditor({ alasan: e.target.value })} placeholder="mis. salah ketik harga" /></Field></div> : null}
         <p className="mt-2 text-sm text-[var(--muted)]">{msg || (kosong ? 'Tambahkan minimal satu baris.' : s.errors > 0 ? `${s.errors} baris belum benar (ditandai merah).` : `${editor.rows.length} baris siap disimpan.`)}</p>
