@@ -8,9 +8,10 @@ import {
   parseLine, parseQtyLine, parseDiskon, rowsFromLinesDetail, summarizeRows, validateRow, cekHarga, cariSelisih,
   bestMatch, emptyDb, applyPurchase, ensureStok, detailProduk, rekapPengeluaran, kartuStok, buildKeluarPayload,
   validateBatalPayload, TOKO_KODE, SEBAB_KELUAR, barisRagu, daftarRagu, confBarisPakai, koreksiDariRows, saranKoreksi,
-  validatePayload,
+  validatePayload, seriHarga, jalurGrafik,
 } from '../src/legacy/core.js';
 import type {
+  SeriHarga, TitikHarga,
   KoreksiAngka, KoreksiTersimpan, PetaKoreksi,
   BarisNota, CekHargaHasil, DbInti, HasilBaris, RingkasanBaris, SaranSelisih, StatusBarisNota, TokoKode,
 } from '../src/legacy/core.js';
@@ -38,6 +39,10 @@ pastikan<Sama<ReturnType<typeof confBarisPakai>, number | null>>(true);
 pastikan<Sama<BarisNota['asli'], { qty: string; harga: string } | undefined>>(true);
 pastikan<Sama<ReturnType<typeof koreksiDariRows>, KoreksiAngka[]>>(true);
 pastikan<Sama<ReturnType<typeof saranKoreksi>, KoreksiTersimpan[]>>(true);
+// grafik riwayat harga di detail produk
+pastikan<Sama<ReturnType<typeof seriHarga>, SeriHarga>>(true);
+pastikan<Sama<SeriHarga['titik'][number], TitikHarga>>(true);
+pastikan<Sama<ReturnType<typeof jalurGrafik>['pos'], { x: number; y: number }[]>>(true);
 pastikan<Sama<Db['koreksi'], PetaKoreksi>>(true);
 const _vk = validatePayload({});
 if (_vk.ok) { const _k: KoreksiAngka[] = _vk.value.koreksi; void _k; }

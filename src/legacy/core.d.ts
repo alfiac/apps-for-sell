@@ -139,6 +139,12 @@ export type DetailProduk = {
   riwayat: RiwayatBeli[]; jumlahBeli: number; qtyTotal: number;
   hargaTerakhir: number | null; hargaRata: number | null; hargaMin: number | null; hargaMax: number | null;
 };
+export type TitikHarga = { tanggal: string; harga: number; qty: number; supplier: string; jumlahBeli: number; berubah: number | null };
+export type SeriHarga = {
+  titik: TitikHarga[]; terpotong: number;
+  awal: number | null; akhir: number | null; min: number | null; max: number | null;
+  persen: number | null; lonjakan: TitikHarga | null;
+};
 export type Rekap = {
   dari: string | null; sampai: string | null; total: number; jumlahNota: number; rataPerNota: number;
   perHari: { tanggal: string; total: number; nota: number }[];
@@ -158,6 +164,13 @@ export type PerluKulak = { produkId: number; nama: string; toko: TokoKode; stok:
 export type DiffItem<T> = { status: 'sama' | 'ubah' | 'tambah' | 'hapus'; sebelum: T | null; sesudah: T | null };
 
 export declare function detailProduk(pembelian: readonly PembelianRiwayat[] | null | undefined, produk: { id: number; key: string }): DetailProduk;
+export declare function seriHarga(
+  riwayat: readonly { tanggal: string; harga: number | string; qty?: number | string; supplier?: string }[] | null | undefined,
+  opsi?: { maks?: number },
+): SeriHarga;
+export declare function jalurGrafik(
+  titik: readonly { harga: number }[] | null | undefined, ukuran: { lebar: number; tinggi: number; pad?: number },
+): { pos: { x: number; y: number }[]; d: string };
 export declare function rekapPengeluaran(pembelian: readonly PembelianRiwayat[] | null | undefined, dari: string | null, sampai: string | null): Rekap;
 export declare function rentangPeriode(periode: Periode | (string & {}), hariIni: string): { dari: string | null; sampai: string | null };
 export declare function kartuStok<T extends { toko: string; delta: number | string }>(mutasi: readonly T[] | null | undefined): MutasiDenganSaldo<T>[];

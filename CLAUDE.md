@@ -68,10 +68,11 @@ Keyakinan OCR per baris: `rowsFromLinesDetail(lines, alias, { conf })` menempelk
 
 Koreksi angka per supplier: `bukaBaru` menyimpan qty/harga hasil bacaan di `row.asli`. Saat pembelian baru disimpan, `koreksiDariRows` mengambil angka yang dibetulkan dan mirip salah baca (`angkaMiripSalahBaca`: beda 1-2 digit atau satu digit hilang; harga baris berdiskon dilewati), dikirim sebagai `koreksi` di payload pembelian, dan disimpan di tabel `koreksi_angka` (kunci supplier_key + jenis + dari + ke, `jumlah` bertambah, sekali per client_id). Di HP: `db.koreksi` (`pelajariKoreksi` langsung saat simpan, `kelompokKoreksi` dari `/api/state`). `saranKoreksi` hanya menawarkan angka yang masih sama dengan bacaan OCR, dan tidak pernah diterapkan otomatis.
 
+Grafik riwayat harga per produk: `seriHarga(detailProduk(...).riwayat)` (satu titik per tanggal, harga rata-rata tertimbang qty, maks 30 titik terakhir) dan `jalurGrafik` (posisi SVG) di `core.js`, digambar oleh `src/components/grafik-harga.tsx` di detail produk. SVG sendiri, jangan tambah library grafik. Di `DetailProdukDialog`, `detailProduk` dan `seriHarga` dibungkus `useMemo`.
+
 Ide lanjutan untuk nota dan harga (belum dikerjakan):
 - Tombol "Baca dengan AI (online)" sebagai cadangan untuk nota tulisan tangan (lihat `docs/UJI-NOTA.md`).
 - Diskon tingkat nota (setelah SUBTOTAL) dibagi rata ke barang.
-- Grafik riwayat harga per produk di detail produk.
 
 ## Pekerjaan berikutnya (urutan disarankan)
 
