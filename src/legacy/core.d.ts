@@ -65,6 +65,8 @@ export type BarisNota = BarisEditor & {
   teks: string; peringatan?: string; saranHarga?: string; saranQty?: string; diskon?: string;
   /** keyakinan OCR terendah (0-100) dari baris teks pembentuknya; tidak ada = diketik / sudah dicek */
   conf?: number;
+  /** qty dan harga persis hasil bacaan OCR (sebelum diubah pengguna), untuk mempelajari koreksi per supplier */
+  asli?: { qty: string; harga: string };
 };
 export type StatusBarisNota = {
   jenis: 'satu' | 'nama' | 'qty' | 'yatim-nama' | 'yatim-qty' | 'diskon' | 'lain';
@@ -87,6 +89,24 @@ export declare const BATAS_CONF_BARIS: number;
 export declare function barisRagu(row: { conf?: number } | null | undefined, batas?: number): boolean;
 export declare function daftarRagu(rows: readonly { conf?: number }[], batas?: number): number[];
 export declare function confBarisPakai(refs: readonly { teks: string; asli: string; conf: number }[]): number | null;
+// ---------- Koreksi angka per supplier ----------
+export type JenisKoreksi = 'qty' | 'harga';
+export type KoreksiAngka = { jenis: JenisKoreksi; dari: number; ke: number };
+export type KoreksiTersimpan = KoreksiAngka & { jumlah: number };
+/** { [supplierKey]: koreksi yang pernah terjadi, paling sering dulu } */
+export type PetaKoreksi = Record<string, KoreksiTersimpan[]>;
+export declare const JENIS_KOREKSI: readonly JenisKoreksi[];
+export declare function angkaMiripSalahBaca(dari: number, ke: number): boolean;
+export declare function koreksiDariRows(
+  rows: readonly { qty: string; harga: string; diskon?: string; asli?: { qty: string; harga: string } }[], maks?: number,
+): KoreksiAngka[];
+export declare function saranKoreksi(
+  row: { qty: string; harga: string; diskon?: string; asli?: { qty: string; harga: string } } | null | undefined,
+  daftar: readonly KoreksiTersimpan[] | null | undefined,
+): KoreksiTersimpan[];
+export declare function pelajariKoreksi(peta: PetaKoreksi, supplierKey: string, koreksi: readonly KoreksiAngka[] | null | undefined): PetaKoreksi;
+export declare function kelompokKoreksi(rows: readonly { supplier_key: string; jenis: string; dari: number | string; ke: number | string; jumlah?: number | string }[] | null | undefined): PetaKoreksi;
+export declare function bersihkanKoreksi(koreksi: unknown): KoreksiAngka[];
 export declare function summarizeRows(rows: readonly { nama?: unknown; qty?: unknown; harga?: unknown }[], totalNotaStr: unknown): RingkasanBaris;
 
 // ---------- Harga ----------
@@ -176,6 +196,7 @@ export declare function fromServerState(state: any): DbInti & {
   opname: { nama: string; tokoKode: TokoKode; sebelum: number; sesudah: number; alasan: string; waktu?: string }[];
   supplier: string[];
   alias: Record<string, string>;
+  koreksi: PetaKoreksi;
 };
 
 // ---------- Payload antrean (HP → server) ----------
@@ -187,6 +208,7 @@ type InputPayloadNota = {
 export type PayloadPembelian = {
   type: 'pembelian'; clientId: string; tanggal: string; supplier: string; tokoSimpan: TokoKode; rawText: unknown;
   totalNota: number | null; fotoIds: unknown; fotoUrls: string[]; ocr: unknown; ocrGt: unknown; items: ItemPayload[];
+  koreksi?: KoreksiAngka[];
 };
 export type PayloadEdit = {
   type: 'edit'; clientId: string; pembelianId: number; tanggal: string; supplier: string; tokoSimpan: TokoKode;
@@ -199,7 +221,7 @@ export type PayloadBatas = { type: 'batas'; clientId: string; nama: string; minA
 export type PayloadBatal = { type: 'batal'; clientId: string; pembelianId: number; alasan: string };
 
 export declare function buildPayload(
-  a: InputPayloadNota & { rawText?: unknown; fotoId?: unknown; fotoIds?: unknown; ocr?: unknown; ocrGt?: unknown },
+  a: InputPayloadNota & { rawText?: unknown; fotoId?: unknown; fotoIds?: unknown; ocr?: unknown; ocrGt?: unknown; koreksi?: readonly KoreksiAngka[] | null },
 ): PayloadPembelian;
 export declare function buildEditPayload(a: InputPayloadNota & { pembelianId: number; alasan?: string }): PayloadEdit;
 export declare function buildOpnamePayload(a: { clientId: string; nama: string; tokoKode: TokoKode; qtyBaru: number; alasan?: string }): PayloadOpname;
@@ -218,7 +240,7 @@ type NotaBersih = {
 type Produkan = { clientId: string; nama: string; key: string };
 
 export declare function validatePayload(body: unknown): Hasil<NotaBersih & {
-  fotoUrls: string[]; fotoUrl: string | null; rawText: string; ocr: unknown; ocrGt: unknown;
+  fotoUrls: string[]; fotoUrl: string | null; rawText: string; ocr: unknown; ocrGt: unknown; koreksi: KoreksiAngka[];
 }>;
 export declare function validateEditPayload(body: unknown): Hasil<NotaBersih & { pembelianId: number; alasan: string }>;
 export declare function validateOpnamePayload(body: unknown): Hasil<Produkan & { tokoKode: TokoKode; qtyBaru: number; alasan: string }>;

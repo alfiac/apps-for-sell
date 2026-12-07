@@ -212,6 +212,23 @@ export const stokKeluar = pgTable(
   ],
 );
 
+// Koreksi angka OCR per supplier (angka bacaan -> angka yang dibetulkan pengguna).
+export const koreksiAngka = pgTable(
+  'koreksi_angka',
+  {
+    supplierKey: text('supplier_key').notNull(),
+    jenis: text('jenis').notNull(),
+    dari: qty('dari').notNull(),
+    ke: qty('ke').notNull(),
+    jumlah: integer('jumlah').notNull().default(1),
+    diubahPada: timestamp('diubah_pada', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.supplierKey, t.jenis, t.dari, t.ke] }),
+    check('koreksi_angka_jenis_check', sql`${t.jenis} IN ('qty', 'harga')`),
+  ],
+);
+
 export const masterLog = pgTable('master_log', {
   id: idBigserial(),
   aksi: text('aksi').notNull(),
@@ -233,6 +250,7 @@ export const schema = {
   stokMutasi,
   stokPindah,
   stokKeluar,
+  koreksiAngka,
   masterLog,
 };
 

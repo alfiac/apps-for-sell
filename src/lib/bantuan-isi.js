@@ -44,6 +44,7 @@ export const BANTUAN = {
     ],
     tips: [
       'Banyak barang? Tekan <b>Hanya yang perlu dicek</b> supaya yang tampil hanya baris kuning.',
+      'Angka yang Anda betulkan (mis. harga 11.500 jadi 17.500) diingat per supplier. Nota berikutnya dari supplier yang sama menampilkan tombol <b>harga ... biasanya ...</b>; tekan <b>Pakai semua koreksi</b> untuk memakai semuanya. Isi nama supplier dulu supaya sarannya muncul.',
       'Tombol <b>mirip: ...?</b> mengganti nama dengan barang yang sudah pernah dibeli.',
       'Tombol <b>harga mungkin ...?</b> atau <b>qty mungkin ...?</b> muncul bila qty × harga tidak sama dengan jumlah di nota.',
       'Ada <b>diskon</b> di bawah barang? Tekan <b>pakai harga bersih ...?</b> supaya harga beli sudah dipotong diskon.',

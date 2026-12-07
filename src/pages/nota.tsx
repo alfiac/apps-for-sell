@@ -10,8 +10,8 @@ import { Field, Input } from '@/components/ui/input';
 import { Chip, Seg } from '@/components/ui/seg';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { GambarFoto } from '@/components/foto-nota';
-import { barisRagu, bestMatch, cariSelisih, cekHarga, daftarRagu, normKey, parseAngka, peringatanNota, summarizeRows, validateRow } from '@/legacy/core.js';
-import type { CekHargaHasil as CekHarga, SaranSelisih } from '@/legacy/core.js';
+import { barisRagu, bestMatch, cariSelisih, cekHarga, daftarRagu, koreksiDariRows, normKey, parseAngka, peringatanNota, saranKoreksi, summarizeRows, validateRow } from '@/legacy/core.js';
+import type { CekHargaHasil as CekHarga, KoreksiTersimpan, SaranSelisih } from '@/legacy/core.js';
 import { bacaBatasNaik } from '@/lib/tampilan';
 import { useNota, type Row } from '@/lib/nota';
 import { produkAktif, useKulak, type InputNota, type Item, type Toko } from '@/lib/store';
@@ -101,6 +101,12 @@ export default function Nota() {
   // baris yang OCR-nya kurang yakin: cukup baris ini yang dicek dengan foto
   const ragu = daftarRagu(editor.rows);
   const saringRagu = hanyaRagu && ragu.length > 0;
+  // koreksi angka yang sering terjadi di supplier ini (dipelajari dari nota sebelumnya)
+  const daftarKoreksi = isEdit ? [] : db.koreksi?.[normKey(editor.supplier)] ?? [];
+  const koreksiBaris = editor.rows.map((row) => saranKoreksi(row, daftarKoreksi));
+  const jumlahSaranKoreksi = koreksiBaris.reduce((n, k) => n + k.length, 0);
+  const pakaiKoreksi = (i: number, k: KoreksiTersimpan) => setRow(i, k.jenis === 'qty' ? { qty: String(k.ke) } : { harga: String(k.ke) }, true);
+  const pakaiSemuaKoreksi = () => koreksiBaris.forEach((ks, i) => ks.forEach((k) => pakaiKoreksi(i, k)));
 
   function simpan() {
     setMsg('');
@@ -110,7 +116,8 @@ export default function Nota() {
     const jalankan = () => {
       try {
         if (!isEdit) {
-          const r = simpanPembelian(input, { totalNota: s.totalNota, rawText: nota.notaLines().join('\n'), ...nota.dataFoto() });
+          const koreksi = koreksiDariRows(editor!.rows);
+          const r = simpanPembelian(input, { totalNota: s.totalNota, rawText: nota.notaLines().join('\n'), koreksi, ...nota.dataFoto() });
           toast.success(`Tersimpan: ${r.items.length} item ke Toko ${r.tokoSimpan}.`);
         } else {
           const alasan = editor!.alasan.trim();
@@ -168,6 +175,12 @@ export default function Nota() {
             <Button size="sm" variant="outline" aria-pressed={saringRagu} onClick={() => setHanyaRagu(!saringRagu)}>{saringRagu ? 'Tampilkan semua' : 'Hanya yang perlu dicek'}</Button>
           </div>
         ) : null}
+        {jumlahSaranKoreksi ? (
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-[var(--accent)]/10 px-3 py-2 text-sm">
+            <span className="flex-1">{jumlahSaranKoreksi} angka sama dengan salah baca yang pernah dibetulkan di nota {editor.supplier.trim()}. Cek tombol "biasanya ..." di baris itu.</span>
+            <Button size="sm" variant="outline" onClick={pakaiSemuaKoreksi}>Pakai semua koreksi</Button>
+          </div>
+        ) : null}
         <ol className="flex flex-col gap-3">
           {editor.rows.map((row, i) => {
             const curiga = barisRagu(row);
@@ -204,6 +217,11 @@ export default function Nota() {
                   {first ? <Chip tone="bad">{first}</Chip> : lama ? <Chip tone="ok">produk lama</Chip> : <Chip tone="new">produk baru</Chip>}
                   {curiga ? <Chip tone="warn">OCR kurang yakin ({row.conf}%), cek dengan foto</Chip> : null}
                   {curiga ? <button type="button" className={tombolSaran} onClick={() => setRow(i, { conf: undefined })}>Sudah benar</button> : null}
+                  {koreksiBaris[i].map((k) => (
+                    <button key={k.jenis} type="button" className={tombolSaran} onClick={() => pakaiKoreksi(i, k)}>
+                      {k.jenis === 'qty' ? 'qty' : 'harga'} {angka(k.dari)} biasanya {angka(k.ke)} ({k.jumlah}× dibetulkan)
+                    </button>
+                  ))}
                   {saran ? <button type="button" className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[var(--accent)]" onClick={() => setRow(i, { teks: row.teks || row.nama, nama: saran.nama })}>mirip: {saran.nama}?</button> : null}
                   {!first && row.peringatan ? <Chip tone="warn">{row.peringatan}</Chip> : null}
                   {!first && row.peringatan && row.saranHarga ? <button type="button" className={tombolSaran} onClick={() => setRow(i, { harga: row.saranHarga! }, true)}>{row.diskon ? `pakai harga bersih ${angka(Number(row.saranHarga))}?` : `harga mungkin ${angka(Number(row.saranHarga))}?`}</button> : null}

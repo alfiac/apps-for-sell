@@ -201,7 +201,8 @@ export const useNota = create<State>((set, get) => ({
     // dari foto: baris yatim (nama tanpa harga, harga tanpa nama) tetap masuk tabel bertanda merah, dibetulkan di sana;
     // keyakinan OCR ikut dibawa supaya baris yang kurang yakin ditandai "perlu dicek"
     const conf = dariFoto ? barisPakai(get().halaman).map((b) => b.conf) : undefined;
-    const rows = rowsFromLines(lines, alias, { yatim: dariFoto, conf });
+    // angka hasil bacaan disimpan (asli) supaya koreksi pengguna bisa dipelajari per supplier saat disimpan
+    const rows = rowsFromLines(lines, alias, { yatim: dariFoto, conf }).map((r) => (dariFoto ? { ...r, asli: { qty: r.qty, harga: r.harga } } : r));
     const total = detectTotal(lines);
     set({ editor: { mode: 'baru', recId: null, rows: rows.length ? rows : [barisKosong()], supplier: '', tanggal: hariIni(), toko: 'A', totalNota: total ? String(total) : '', alasan: '' } });
   },

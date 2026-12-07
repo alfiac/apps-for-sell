@@ -131,6 +131,14 @@ export const TABLES = {
     cari: ['produk', 'sebab', 'alasan'],
     urut: 'id DESC',
   },
+  koreksi_angka: {
+    label: 'Koreksi angka',
+    from: `SELECT k.supplier_key AS supplier, k.jenis, k.dari, k.ke, k.jumlah,
+             to_char(k.diubah_pada AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS diubah
+           FROM koreksi_angka k`,
+    cari: ['supplier', 'jenis'],
+    urut: 'jumlah DESC, supplier ASC',
+  },
   master_log: {
     label: 'Log master',
     from: `SELECT id, aksi, detail::text AS detail,
