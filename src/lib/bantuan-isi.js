@@ -39,9 +39,11 @@ export const BANTUAN = {
       'Pilih <b>Toko A</b> atau <b>Toko B</b>: barang ini disimpan di toko mana.',
       'Cek nama barang, jumlah (qty), dan harga satuan setiap baris.',
       'Kotak merah berarti belum benar. Betulkan dulu.',
+      'Kotak kuning berarti tulisan di foto kurang yakin terbaca. Cocokkan baris itu dengan foto, lalu tekan <b>Sudah benar</b> atau betulkan angkanya.',
       'Cocokkan <b>Total hitungan</b> dengan total di nota, lalu tekan <b>Simpan pembelian</b>.',
     ],
     tips: [
+      'Banyak barang? Tekan <b>Hanya yang perlu dicek</b> supaya yang tampil hanya baris kuning.',
       'Tombol <b>mirip: ...?</b> mengganti nama dengan barang yang sudah pernah dibeli.',
       'Tombol <b>harga mungkin ...?</b> atau <b>qty mungkin ...?</b> muncul bila qty × harga tidak sama dengan jumlah di nota.',
       'Ada <b>diskon</b> di bawah barang? Tekan <b>pakai harga bersih ...?</b> supaya harga beli sudah dipotong diskon.',

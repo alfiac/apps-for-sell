@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {
   parseLine, parseQtyLine, parseDiskon, rowsFromLinesDetail, summarizeRows, validateRow, cekHarga, cariSelisih,
   bestMatch, emptyDb, applyPurchase, ensureStok, detailProduk, rekapPengeluaran, kartuStok, buildKeluarPayload,
-  validateBatalPayload, TOKO_KODE, SEBAB_KELUAR,
+  validateBatalPayload, TOKO_KODE, SEBAB_KELUAR, barisRagu, daftarRagu, confBarisPakai,
 } from '../src/legacy/core.js';
 import type {
   BarisNota, CekHargaHasil, DbInti, HasilBaris, RingkasanBaris, SaranSelisih, StatusBarisNota, TokoKode,
@@ -27,6 +27,11 @@ const dbStore = null as unknown as Db;
 const _dbInti: DbInti = dbStore;
 void _dbInti;
 pastikan<Sama<ReturnType<typeof parseLine>, HasilBaris | null>>(true);
+// keyakinan OCR per baris tabel
+pastikan<Sama<BarisNota['conf'], number | undefined>>(true);
+pastikan<Sama<ReturnType<typeof barisRagu>, boolean>>(true);
+pastikan<Sama<ReturnType<typeof daftarRagu>, number[]>>(true);
+pastikan<Sama<ReturnType<typeof confBarisPakai>, number | null>>(true);
 
 test('parseLine: hasil sukses dan gagal dibedakan lewat error', () => {
   const ok = parseLine('Indomie Goreng 5 x 3.500');

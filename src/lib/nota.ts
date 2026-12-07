@@ -1,7 +1,7 @@
 // Nota yang sedang diinput: foto (bisa beberapa untuk nota panjang) + OCR per baris + tabel editable.
 // Dipindah dari app.js versi lama. Disimpan di memori (Zustand) supaya tidak hilang saat pindah halaman.
 import { create } from 'zustand';
-import { barisTumpangTindih, detectTotal, rowsFromLines, rowsFromLinesDetail } from '@/legacy/core.js';
+import { barisTumpangTindih, confBarisPakai, detectTotal, rowsFromLines, rowsFromLinesDetail } from '@/legacy/core.js';
 import type { BarisNota, StatusBarisNota } from '@/legacy/core.js';
 import { fotoDel, fotoPut, siapkanFoto } from '@/lib/idb';
 import { hariIni, idBaru } from '@/lib/utils';
@@ -52,7 +52,8 @@ const adaOcr = (h: Halaman[]) => h.some((x) => x.ocr && x.ocr.lines.length);
 
 // Baris yang dipakai untuk membangun tabel: tidak diabaikan, dan baris bertanda "gabung" disambung ke baris di atasnya.
 // ref = baris foto yang membentuknya (satu atau dua), untuk menampilkan status pasangan di layar foto.
-export type BarisPakai = { teks: string; ref: { hi: number; i: number }[] };
+// conf = keyakinan OCR terendah dari baris pembentuknya (100 bila teksnya sudah dibetulkan pengguna).
+export type BarisPakai = { teks: string; ref: { hi: number; i: number }[]; conf: number | null };
 export function barisPakai(halaman: Halaman[]): BarisPakai[] {
   const out: BarisPakai[] = [];
   halaman.forEach((h, hi) => {
@@ -60,9 +61,15 @@ export function barisPakai(halaman: Halaman[]): BarisPakai[] {
     h.gt.forEach((g, i) => {
       if (g.abaikan) return;
       const prev = out.at(-1);
-      if (g.gabung && prev) { prev.teks = `${prev.teks} ${g.text}`.trim(); prev.ref.push({ hi, i }); } else out.push({ teks: g.text, ref: [{ hi, i }] });
+      if (g.gabung && prev) { prev.teks = `${prev.teks} ${g.text}`.trim(); prev.ref.push({ hi, i }); } else out.push({ teks: g.text, ref: [{ hi, i }], conf: null });
     });
   });
+  for (const b of out) {
+    b.conf = confBarisPakai(b.ref.map(({ hi, i }) => {
+      const l = halaman[hi].ocr!.lines[i];
+      return { teks: halaman[hi].gt[i].text, asli: l?.text ?? '', conf: l?.conf ?? 0 };
+    }));
+  }
   return out;
 }
 
@@ -190,8 +197,11 @@ export const useNota = create<State>((set, get) => ({
 
   bukaBaru: (alias) => {
     const lines = get().notaLines();
-    // dari foto: baris yatim (nama tanpa harga, harga tanpa nama) tetap masuk tabel bertanda merah, dibetulkan di sana
-    const rows = rowsFromLines(lines, alias, { yatim: adaOcr(get().halaman) });
+    const dariFoto = adaOcr(get().halaman);
+    // dari foto: baris yatim (nama tanpa harga, harga tanpa nama) tetap masuk tabel bertanda merah, dibetulkan di sana;
+    // keyakinan OCR ikut dibawa supaya baris yang kurang yakin ditandai "perlu dicek"
+    const conf = dariFoto ? barisPakai(get().halaman).map((b) => b.conf) : undefined;
+    const rows = rowsFromLines(lines, alias, { yatim: dariFoto, conf });
     const total = detectTotal(lines);
     set({ editor: { mode: 'baru', recId: null, rows: rows.length ? rows : [barisKosong()], supplier: '', tanggal: hariIni(), toko: 'A', totalNota: total ? String(total) : '', alasan: '' } });
   },
@@ -211,6 +221,8 @@ export const useNota = create<State>((set, get) => ({
       if (x !== i) return row;
       const n = { ...row, ...r };
       if (hapusPeringatan) { delete n.peringatan; delete n.saranHarga; delete n.saranQty; }
+      // pengguna mengubah nama/qty/harga (atau menekan "Sudah benar"): baris dianggap sudah dicek
+      if ('nama' in r || 'qty' in r || 'harga' in r || ('conf' in r && r.conf == null)) delete n.conf;
       return n;
     }) } });
   },

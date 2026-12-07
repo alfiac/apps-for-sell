@@ -64,9 +64,10 @@ Bila lingkungan tidak punya internet (tidak bisa `npm install`), tulis di deskri
 
 Pembacaan nota **offline** (tesseract.js + `src/lib/pra-ocr.js` untuk merapikan foto redup + parser). Hasil uji dan pilihan online/offline: `docs/UJI-NOTA.md`. Uji OCR sungguhan: `bash scripts/uji-ocr/jalankan.sh` (butuh tesseract + Python). Jangan ubah foto jadi hitam-putih (threshold) sebelum OCR: di uji, hasilnya turun.
 
+Keyakinan OCR per baris: `rowsFromLinesDetail(lines, alias, { conf })` menempelkan `conf` (keyakinan terendah dari baris teks pembentuknya) ke setiap baris tabel; `barisRagu`/`daftarRagu` (batas `BATAS_CONF_BARIS` = 80) menentukan baris kuning di `nota.tsx`. Teks yang sudah dibetulkan di layar foto dianggap yakin (`confBarisPakai`), dan mengubah nama/qty/harga di tabel menghapus `conf`. `conf` tidak dikirim ke server.
+
 Ide lanjutan untuk nota dan harga (belum dikerjakan):
 - Simpan koreksi angka yang sering terjadi per supplier (format nota tiap grosir beda).
-- Tandai baris dengan `conf` (keyakinan OCR) rendah di tabel.
 - Tombol "Baca dengan AI (online)" sebagai cadangan untuk nota tulisan tangan (lihat `docs/UJI-NOTA.md`).
 - Diskon tingkat nota (setelah SUBTOTAL) dibagi rata ke barang.
 - Grafik riwayat harga per produk di detail produk.

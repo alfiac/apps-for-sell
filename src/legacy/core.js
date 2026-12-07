@@ -610,12 +610,22 @@ export function parseDiskon(line) {
 //   { jenis: 'diskon' } | { jenis: 'lain' }  diskon barang / baris bukan barang (toko, total, alamat)
 // opsi.yatim: baris yatim tetap dimasukkan ke tabel (nama atau qty/harga kosong, bertanda merah) supaya
 // bisa dibetulkan di tabel nota. Nama yatim hanya disimpan setelah barang pertama, jadi kepala nota (nama toko) tidak ikut.
+// opsi.conf: keyakinan OCR (0-100) per baris teks, sejajar dengan lines. Setiap baris tabel lalu membawa
+// conf = keyakinan terendah dari baris teks pembentuknya (nama, qty/harga, diskon). Lihat barisRagu().
 export function rowsFromLinesDetail(lines, alias = {}, opsi = {}) {
   const rows = [];
   const status = new Array(lines.length).fill(null);
   const list = lines.map((l) => String(l ?? ''));
   const bulat = (n) => Number.isFinite(n) && n > 0 && Math.abs(n - Math.round(n)) < 1e-9;
   let barisTerakhir = -1; // indeks baris teks terakhir yang menjadi barang (untuk menempelkan diskon)
+  // keyakinan terendah dari baris teks idx..., ditempel ke baris tabel terakhir
+  const tempelConf = (...idx) => {
+    const row = rows.at(-1);
+    if (!row || !Array.isArray(opsi.conf)) return;
+    const nilai = idx.map((k) => opsi.conf[k]).filter((n) => typeof n === 'number' && Number.isFinite(n));
+    if (row.conf != null) nilai.push(row.conf);
+    if (nilai.length) row.conf = Math.round(Math.min(...nilai));
+  };
   const push = (teks, qty, harga, peringatan, sub) => {
     const mapped = alias[normKey(teks)];
     const row = {
@@ -651,6 +661,7 @@ export function rowsFromLinesDetail(lines, alias = {}, opsi = {}) {
             row.saranHarga = String(bulat(bersih) ? bersih : Math.round(bersih));
           }
         }
+        tempelConf(i);
         barisTerakhir = i;
       }
       continue;
@@ -674,6 +685,7 @@ export function rowsFromLinesDetail(lines, alias = {}, opsi = {}) {
         push(nama, next.qty, next.harga, beda ? `qty × harga ≠ subtotal di nota (${next.subtotal})` : null, next.subtotal);
         status[i] = { jenis: 'nama', pasang: j };
         status[j] = { jenis: 'qty', pasang: i };
+        tempelConf(i, j);
         i = j;
         barisTerakhir = j;
         continue;
@@ -682,6 +694,7 @@ export function rowsFromLinesDetail(lines, alias = {}, opsi = {}) {
     // qty dan harga terbaca tetapi subtotal di nota tidak cocok: tampilkan sebagai peringatan
     if (p.error && p.qty != null && p.harga != null) {
       push(p.nama, p.qty, p.harga, `qty × harga ≠ subtotal di nota (${p.subtotal})`, p.subtotal);
+      tempelConf(i);
       status[i] = { jenis: 'satu' };
       barisTerakhir = i;
       continue;
@@ -693,6 +706,7 @@ export function rowsFromLinesDetail(lines, alias = {}, opsi = {}) {
       if (opsi.yatim) {
         const beda = q.subtotal != null && !close(q.qty * q.harga, q.subtotal, q.qty);
         rows.push({ teks: p.raw.trim(), nama: '', qty: String(q.qty), harga: String(q.harga), peringatan: beda ? `qty × harga ≠ subtotal di nota (${q.subtotal})` : 'qty dan harga ini belum punya nama barang' });
+        tempelConf(i);
         barisTerakhir = i;
       }
       continue;
@@ -709,6 +723,7 @@ export function rowsFromLinesDetail(lines, alias = {}, opsi = {}) {
             status[i] = { jenis: 'yatim-nama' };
             if (opsi.yatim) {
               push(p.raw.trim(), null, null, 'nama ini belum punya qty dan harga');
+              tempelConf(i);
               barisTerakhir = i;
             }
           } else status[i] = { jenis: 'lain' };
@@ -719,9 +734,41 @@ export function rowsFromLinesDetail(lines, alias = {}, opsi = {}) {
     status[i] = { jenis: 'satu' };
     if (p.error) push(p.raw, null, null);
     else push(p.nama, p.qty, p.harga);
-    if (rows.length > sebelum) barisTerakhir = i;
+    if (rows.length > sebelum) { tempelConf(i); barisTerakhir = i; }
   }
   return { rows, status };
+}
+
+// ---------- Keyakinan OCR per baris tabel ----------
+/** Batas keyakinan OCR (0-100) per baris tabel nota. Di bawah ini baris ditandai "perlu dicek". */
+export const BATAS_CONF_BARIS = 80;
+
+// Baris tabel yang perlu dicek karena OCR kurang yakin. Baris tanpa conf (diketik manual, edit pembelian,
+// atau sudah ditandai benar / diubah oleh pengguna) tidak ditandai.
+export function barisRagu(row, batas = BATAS_CONF_BARIS) {
+  const c = row?.conf;
+  return typeof c === 'number' && Number.isFinite(c) && c < batas;
+}
+
+// Indeks baris tabel yang perlu dicek, urut dari keyakinan terendah (dicek lebih dulu).
+export function daftarRagu(rows, batas = BATAS_CONF_BARIS) {
+  return rows
+    .map((r, i) => ({ i, c: r?.conf }))
+    .filter(({ i }) => barisRagu(rows[i], batas))
+    .sort((a, b) => a.c - b.c || a.i - b.i)
+    .map(({ i }) => i);
+}
+
+// Keyakinan per baris teks yang dipakai membangun tabel. Baris yang teksnya sudah dibetulkan pengguna
+// (beda dengan OCR asli) dianggap yakin (100), karena manusia sudah melihatnya. refs = baris OCR pembentuknya.
+export function confBarisPakai(refs) {
+  let min = null;
+  for (const r of refs ?? []) {
+    const c = r.teks !== r.asli ? 100 : r.conf;
+    if (typeof c !== 'number' || !Number.isFinite(c)) continue;
+    min = min == null ? c : Math.min(min, c);
+  }
+  return min;
 }
 
 export function rowsFromLines(lines, alias = {}, opsi = {}) {
