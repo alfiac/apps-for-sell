@@ -1238,6 +1238,68 @@ export function detailProduk(pembelian, produk) {
   };
 }
 
+// Seri grafik riwayat harga satu produk. riwayat: hasil detailProduk (urutan bebas).
+// Pembelian di tanggal yang sama digabung (harga rata-rata tertimbang qty), urut lama → baru,
+// hanya `maks` titik terakhir. berubah = persen terhadap titik sebelumnya (null untuk titik pertama).
+export function seriHarga(riwayat, opsi = {}) {
+  const maks = opsi.maks ?? 30;
+  const perTanggal = new Map();
+  for (const r of riwayat ?? []) {
+    const harga = Number(r.harga);
+    if (!Number.isFinite(harga) || harga <= 0) continue;
+    const tgl = String(r.tanggal ?? '').slice(0, 10);
+    if (!tgl) continue;
+    const qty = Number(r.qty) > 0 ? Number(r.qty) : 0;
+    const g = perTanggal.get(tgl) ?? { tanggal: tgl, nilai: 0, qty: 0, jumlah: 0, total: 0, supplier: [] };
+    g.nilai += harga * qty; g.qty += qty; g.jumlah += 1; g.total += harga;
+    if (r.supplier && !g.supplier.includes(r.supplier)) g.supplier.push(r.supplier);
+    perTanggal.set(tgl, g);
+  }
+  const semua = [...perTanggal.values()].sort((a, b) => (a.tanggal < b.tanggal ? -1 : a.tanggal > b.tanggal ? 1 : 0));
+  const pilih = semua.slice(-maks);
+  const titik = [];
+  for (const g of pilih) {
+    const harga = Math.round(g.qty ? g.nilai / g.qty : g.total / g.jumlah);
+    const sebelum = titik[titik.length - 1];
+    titik.push({
+      tanggal: g.tanggal, harga, qty: g.qty, supplier: g.supplier.join(', '), jumlahBeli: g.jumlah,
+      berubah: sebelum ? Math.round(((harga - sebelum.harga) / sebelum.harga) * 1000) / 10 : null,
+    });
+  }
+  if (!titik.length) return { titik, terpotong: 0, awal: null, akhir: null, min: null, max: null, persen: null, lonjakan: null };
+  const awal = titik[0].harga;
+  const akhir = titik[titik.length - 1].harga;
+  let lonjakan = null;
+  for (const t of titik) if (t.berubah != null && t.berubah !== 0 && (!lonjakan || Math.abs(t.berubah) > Math.abs(lonjakan.berubah))) lonjakan = t;
+  return {
+    titik,
+    terpotong: semua.length - pilih.length,
+    awal, akhir,
+    min: Math.min(...titik.map((t) => t.harga)),
+    max: Math.max(...titik.map((t) => t.harga)),
+    persen: titik.length > 1 ? Math.round(((akhir - awal) / awal) * 1000) / 10 : null,
+    lonjakan,
+  };
+}
+
+// Posisi titik grafik garis di kotak lebar × tinggi (y = 0 di atas). Harga yang semuanya sama
+// digambar di tengah; satu titik di tengah kotak. d = jalur SVG "M x y L x y ...".
+export function jalurGrafik(titik, { lebar, tinggi, pad = 8 }) {
+  const n = titik?.length ?? 0;
+  if (!n) return { pos: [], d: '' };
+  const harga = titik.map((t) => Number(t.harga));
+  const min = Math.min(...harga);
+  const max = Math.max(...harga);
+  const w = lebar - pad * 2;
+  const h = tinggi - pad * 2;
+  const bulat = (v) => Math.round(v * 10) / 10;
+  const pos = harga.map((v, i) => ({
+    x: bulat(n === 1 ? lebar / 2 : pad + (w * i) / (n - 1)),
+    y: bulat(max === min ? tinggi / 2 : pad + h - ((v - min) / (max - min)) * h),
+  }));
+  return { pos, d: pos.map((p, i) => `${i ? 'L' : 'M'}${p.x} ${p.y}`).join(' ') };
+}
+
 // ---------- Peringatan saat menyimpan nota ----------
 // tanggal nota mundur/masa depan, dan produk yang sudah di-opname di toko yang sama pada/sesudah tanggal nota.
 // opname: [{ nama, tokoKode, waktu: 'YYYY-MM-DD HH:MM' | 'baru saja' }]

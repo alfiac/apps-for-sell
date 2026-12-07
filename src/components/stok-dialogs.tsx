@@ -1,5 +1,5 @@
 // Dialog stok yang dipakai di beberapa halaman (Stok, Pindah, Opname, Beranda): pindah, sesuaikan, detail produk.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { FormDialog } from '@/components/form-dialog';
@@ -8,7 +8,8 @@ import { DataTable } from '@/components/ui/data-table';
 import { Field, Input } from '@/components/ui/input';
 import { Seg } from '@/components/ui/seg';
 import { Button } from '@/components/ui/button';
-import { detailProduk, kartuStok, parseAngka } from '@/legacy/core.js';
+import { detailProduk, kartuStok, parseAngka, seriHarga } from '@/legacy/core.js';
+import { GrafikHarga } from '@/components/grafik-harga';
 import { api, getMode } from '@/lib/api';
 import { stokDari, useKulak, type Sebab, type Toko } from '@/lib/store';
 import { angka, cn, rupiah } from '@/lib/utils';
@@ -157,7 +158,9 @@ export function DetailProdukDialog({ produkId, tutup, onPindah, onOpname, onKelu
   const setBatas = useKulak((s) => s.setBatas);
   const p = produkId != null ? db.produk[produkId] : null;
   const s = produkId != null ? stokDari(db, produkId) : { A: 0, B: 0 };
-  const d = p ? detailProduk(db.pembelian, p) : null;
+  // detailProduk memindai semua pembelian: hitung ulang hanya bila pembelian atau produk berubah
+  const d = useMemo(() => (p ? detailProduk(db.pembelian, p) : null), [db.pembelian, p]);
+  const seri = useMemo(() => seriHarga(d?.riwayat), [d]);
   const b = produkId != null ? db.batas[produkId] : null;
   const baca = (v: FormDataEntryValue | null) => { const t = String(v ?? '').trim(); return t === '' ? null : parseAngka(t, { desimal: true }); };
   return (
@@ -187,6 +190,8 @@ export function DetailProdukDialog({ produkId, tutup, onPindah, onOpname, onKelu
         <Field label="Toko A"><Input name="minA" inputMode="decimal" defaultValue={b?.A ?? ''} placeholder="tanpa batas" /></Field>
         <Field label="Toko B"><Input name="minB" inputMode="decimal" defaultValue={b?.B ?? ''} placeholder="tanpa batas" /></Field>
       </div>
+      <h3 className="font-medium">Grafik harga beli</h3>
+      <GrafikHarga key={produkId ?? 'x'} seri={seri} />
       <h3 className="font-medium">Riwayat beli</h3>
       <DataTable
         kolom={[
