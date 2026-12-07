@@ -66,8 +66,9 @@ Pembacaan nota **offline** (tesseract.js + `src/lib/pra-ocr.js` untuk merapikan 
 
 Keyakinan OCR per baris: `rowsFromLinesDetail(lines, alias, { conf })` menempelkan `conf` (keyakinan terendah dari baris teks pembentuknya) ke setiap baris tabel; `barisRagu`/`daftarRagu` (batas `BATAS_CONF_BARIS` = 80) menentukan baris kuning di `nota.tsx`. Teks yang sudah dibetulkan di layar foto dianggap yakin (`confBarisPakai`), dan mengubah nama/qty/harga di tabel menghapus `conf`. `conf` tidak dikirim ke server.
 
+Koreksi angka per supplier: `bukaBaru` menyimpan qty/harga hasil bacaan di `row.asli`. Saat pembelian baru disimpan, `koreksiDariRows` mengambil angka yang dibetulkan dan mirip salah baca (`angkaMiripSalahBaca`: beda 1-2 digit atau satu digit hilang; harga baris berdiskon dilewati), dikirim sebagai `koreksi` di payload pembelian, dan disimpan di tabel `koreksi_angka` (kunci supplier_key + jenis + dari + ke, `jumlah` bertambah, sekali per client_id). Di HP: `db.koreksi` (`pelajariKoreksi` langsung saat simpan, `kelompokKoreksi` dari `/api/state`). `saranKoreksi` hanya menawarkan angka yang masih sama dengan bacaan OCR, dan tidak pernah diterapkan otomatis.
+
 Ide lanjutan untuk nota dan harga (belum dikerjakan):
-- Simpan koreksi angka yang sering terjadi per supplier (format nota tiap grosir beda).
 - Tombol "Baca dengan AI (online)" sebagai cadangan untuk nota tulisan tangan (lihat `docs/UJI-NOTA.md`).
 - Diskon tingkat nota (setelah SUBTOTAL) dibagi rata ke barang.
 - Grafik riwayat harga per produk di detail produk.

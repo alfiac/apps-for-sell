@@ -63,11 +63,21 @@ al AS (
   ORDER BY it.teks_key, it.urut
   ON CONFLICT (alias_key) DO UPDATE SET produk_id = EXCLUDED.produk_id, jumlah = alias_produk.jumlah + 1, diubah_pada = now()
   RETURNING alias_key
+),
+kor AS (
+  -- koreksi angka OCR per supplier; hanya sekali per client_id (kirim ulang tidak menambah jumlah)
+  INSERT INTO koreksi_angka (supplier_key, jenis, dari, ke)
+  SELECT DISTINCT $12, k.jenis, k.dari, k.ke
+  FROM jsonb_to_recordset($14::jsonb) AS k(jenis text, dari numeric, ke numeric)
+  WHERE $12 <> '' AND EXISTS (SELECT 1 FROM p)
+  ON CONFLICT (supplier_key, jenis, dari, ke) DO UPDATE SET jumlah = koreksi_angka.jumlah + 1, diubah_pada = now()
+  RETURNING jenis
 )
 SELECT
   (SELECT id FROM p) AS pembelian_id,
   (SELECT count(*) FROM ins) AS jumlah_item,
-  (SELECT count(*) FROM st) AS baris_stok
+  (SELECT count(*) FROM st) AS baris_stok,
+  (SELECT count(*) FROM kor) AS jumlah_koreksi
 `;
 
 export async function savePembelian(q, v) {
@@ -75,7 +85,7 @@ export async function savePembelian(q, v) {
   const rows = await q(SAVE_SQL, [
     v.clientId, v.tanggal, v.supplier, v.tokoSimpan, v.total, v.fotoUrl, v.rawText, JSON.stringify(items), v.totalNota ?? null,
     v.ocr ? JSON.stringify(v.ocr) : null, v.ocrGt ? JSON.stringify(v.ocrGt) : null, v.supplierKey ?? '',
-    v.fotoUrls?.length ? JSON.stringify(v.fotoUrls) : null,
+    v.fotoUrls?.length ? JSON.stringify(v.fotoUrls) : null, JSON.stringify(v.koreksi ?? []),
   ]);
   const r = rows[0];
   if (r.pembelian_id == null) {
@@ -285,7 +295,11 @@ export async function getState(q, { limit = 200 } = {}) {
     ORDER BY a.jumlah DESC LIMIT 2000
   `);
   const supplier = await q('SELECT nama FROM supplier ORDER BY nama LIMIT 1000');
-  return { produk, pembelian, opname, alias, supplier: supplier.map((s) => s.nama) };
+  const koreksi = await q(`
+    SELECT supplier_key, jenis, dari, ke, jumlah FROM koreksi_angka
+    ORDER BY jumlah DESC, diubah_pada DESC LIMIT 2000
+  `);
+  return { produk, pembelian, opname, alias, supplier: supplier.map((s) => s.nama), koreksi };
 }
 
 // Riwayat edit satu pembelian, terbaru dulu.

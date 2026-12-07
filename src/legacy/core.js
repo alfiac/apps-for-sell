@@ -358,8 +358,10 @@ export function summarizeRows(rows, totalNotaStr) {
 // ---------- Sinkron ke server ----------
 
 // Payload POST /api/pembelian. Dibuat di perangkat saat pembelian disimpan.
-export function buildPayload({ clientId, tanggal, supplier, tokoSimpan, items, rawText, fotoId, fotoIds, totalNota, ocr, ocrGt }) {
+// koreksi: angka bacaan OCR yang dibetulkan pengguna (dipelajari per supplier); hanya dikirim bila ada.
+export function buildPayload({ clientId, tanggal, supplier, tokoSimpan, items, rawText, fotoId, fotoIds, totalNota, ocr, ocrGt, koreksi }) {
   return {
+    ...(koreksi?.length ? { koreksi: koreksi.map(({ jenis, dari, ke }) => ({ jenis, dari, ke })) } : {}),
     type: 'pembelian',
     ocr: ocr ?? null,
     ocrGt: ocrGt ?? null,
@@ -448,6 +450,7 @@ export function validatePayload(body) {
   if (ocrErr) return fail(ocrErr);
   v.value.ocr = body.ocr ?? null;
   v.value.ocrGt = body.ocrGt ?? null;
+  v.value.koreksi = bersihkanKoreksi(body.koreksi);
   return v;
 }
 
@@ -517,6 +520,7 @@ export function fromServerState(state) {
   }));
   db.supplier = state.supplier ?? [];
   db.alias = Object.fromEntries((state.alias ?? []).map((a) => [a.alias_key, a.nama]));
+  db.koreksi = kelompokKoreksi(state.koreksi);
   db.nextId = maxId + 1;
   return db;
 }
@@ -769,6 +773,116 @@ export function confBarisPakai(refs) {
     min = min == null ? c : Math.min(min, c);
   }
   return min;
+}
+
+// ---------- Koreksi angka per supplier ----------
+// Tiap grosir punya printer / huruf sendiri, jadi salah baca OCR-nya berulang (mis. 17.500 selalu terbaca 11.500).
+// Saat nota baru disimpan, angka hasil bacaan (row.asli) dibandingkan dengan angka akhir. Pasangan yang mirip
+// salah baca disimpan per supplier dan ditawarkan lagi di nota berikutnya dari supplier yang sama.
+export const JENIS_KOREKSI = ['qty', 'harga'];
+const MAKS_KOREKSI_NOTA = 50;
+const MAKS_KOREKSI_SUPPLIER = 200;
+
+function jarakEdit(a, b) {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+// Dua angka yang beda sedikit digitnya (ganti 1-2 digit, atau satu digit hilang/lebih: 1.750 ↔ 17.500).
+// Perubahan besar (harga diganti total) bukan salah baca dan tidak dipelajari.
+export function angkaMiripSalahBaca(dari, ke) {
+  if (!Number.isFinite(dari) || !Number.isFinite(ke) || dari <= 0 || ke <= 0 || dari === ke) return false;
+  const a = String(dari);
+  const b = String(ke);
+  if (Math.abs(a.length - b.length) > 1) return false;
+  return jarakEdit(a, b) <= Math.min(2, Math.max(1, Math.floor(Math.max(a.length, b.length) / 2)));
+}
+
+// Koreksi yang dilakukan pengguna di tabel nota: angka bacaan (row.asli) → angka akhir.
+// Harga baris berdiskon tidak dipelajari (harga bersih memang beda dari yang tercetak).
+export function koreksiDariRows(rows, maks = MAKS_KOREKSI_NOTA) {
+  const out = [];
+  const sudah = new Set();
+  for (const r of rows ?? []) {
+    if (!r?.asli) continue;
+    for (const jenis of JENIS_KOREKSI) {
+      if (jenis === 'harga' && r.diskon) continue;
+      const desimal = jenis === 'qty';
+      const dari = parseAngka(r.asli[jenis], { desimal });
+      const ke = parseAngka(r[jenis], { desimal });
+      if (!angkaMiripSalahBaca(dari, ke)) continue;
+      const k = `${jenis}|${dari}|${ke}`;
+      if (sudah.has(k)) continue;
+      sudah.add(k);
+      out.push({ jenis, dari, ke });
+      if (out.length >= maks) return out;
+    }
+  }
+  return out;
+}
+
+// Saran untuk satu baris dari daftar koreksi supplier. Hanya untuk angka yang belum diubah pengguna
+// (masih sama dengan bacaan OCR), dan dilewati bila kebalikannya lebih sering terjadi.
+export function saranKoreksi(row, daftar) {
+  if (!row?.asli || !daftar?.length) return [];
+  const out = [];
+  for (const jenis of JENIS_KOREKSI) {
+    const desimal = jenis === 'qty';
+    const nilai = parseAngka(row[jenis], { desimal });
+    if (!Number.isFinite(nilai) || nilai !== parseAngka(row.asli[jenis], { desimal })) continue;
+    if (jenis === 'harga' && row.diskon) continue;
+    let best = null;
+    for (const k of daftar) if (k.jenis === jenis && k.dari === nilai && (!best || k.jumlah > best.jumlah)) best = k;
+    if (!best) continue;
+    const balik = daftar.find((k) => k.jenis === jenis && k.dari === best.ke && k.ke === nilai);
+    if (balik && balik.jumlah >= best.jumlah) continue;
+    out.push({ jenis, dari: nilai, ke: best.ke, jumlah: best.jumlah });
+  }
+  return out;
+}
+
+// Catat koreksi ke peta lokal { [supplierKey]: [{ jenis, dari, ke, jumlah }] } (di HP, sebelum sinkron).
+export function pelajariKoreksi(peta, supplierKey, koreksi) {
+  if (!supplierKey || !koreksi?.length) return peta;
+  const daftar = [...(peta[supplierKey] ?? [])];
+  for (const k of koreksi) {
+    const i = daftar.findIndex((x) => x.jenis === k.jenis && x.dari === k.dari && x.ke === k.ke);
+    if (i >= 0) daftar[i] = { ...daftar[i], jumlah: daftar[i].jumlah + 1 };
+    else daftar.push({ jenis: k.jenis, dari: k.dari, ke: k.ke, jumlah: 1 });
+  }
+  daftar.sort((a, b) => b.jumlah - a.jumlah);
+  peta[supplierKey] = daftar.slice(0, MAKS_KOREKSI_SUPPLIER);
+  return peta;
+}
+
+// Baris koreksi_angka dari server → peta per supplier.
+export function kelompokKoreksi(rows) {
+  const peta = {};
+  for (const r of rows ?? []) {
+    const k = { jenis: r.jenis, dari: Number(r.dari), ke: Number(r.ke), jumlah: Number(r.jumlah ?? 1) };
+    if (!JENIS_KOREKSI.includes(k.jenis) || !r.supplier_key) continue;
+    (peta[r.supplier_key] ??= []).push(k);
+  }
+  for (const d of Object.values(peta)) d.sort((a, b) => b.jumlah - a.jumlah);
+  return peta;
+}
+
+// Bersihkan daftar koreksi dari payload. Isi yang rusak dibuang (pembelian tetap tersimpan).
+export function bersihkanKoreksi(koreksi) {
+  if (!Array.isArray(koreksi)) return [];
+  const out = [];
+  for (const k of koreksi.slice(0, MAKS_KOREKSI_NOTA)) {
+    const dari = Number(k?.dari);
+    const ke = Number(k?.ke);
+    if (!JENIS_KOREKSI.includes(k?.jenis) || !(dari > 0) || !(ke > 0) || dari === ke || dari >= 1e11 || ke >= 1e11) continue;
+    out.push({ jenis: k.jenis, dari, ke });
+  }
+  return out;
 }
 
 export function rowsFromLines(lines, alias = {}, opsi = {}) {

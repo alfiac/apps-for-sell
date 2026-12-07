@@ -202,3 +202,16 @@ CREATE TABLE IF NOT EXISTS stok_keluar (
 );
 CREATE INDEX IF NOT EXISTS stok_keluar_waktu_idx ON stok_keluar (dibuat_pada DESC);
 CREATE INDEX IF NOT EXISTS stok_keluar_produk_idx ON stok_keluar (produk_id);
+
+-- ---------- v0.13: koreksi angka OCR per supplier ----------
+-- Angka hasil bacaan OCR yang dibetulkan pengguna (mis. harga 11.500 -> 17.500), per supplier.
+-- Dipelajari saat pembelian baru disimpan, lalu ditawarkan lagi di nota berikutnya dari supplier yang sama.
+CREATE TABLE IF NOT EXISTS koreksi_angka (
+  supplier_key text NOT NULL,
+  jenis        text NOT NULL CHECK (jenis IN ('qty', 'harga')),
+  dari         numeric(14,3) NOT NULL,
+  ke           numeric(14,3) NOT NULL,
+  jumlah       int NOT NULL DEFAULT 1,
+  diubah_pada  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (supplier_key, jenis, dari, ke)
+);

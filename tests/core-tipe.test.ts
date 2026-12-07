@@ -7,9 +7,11 @@ import assert from 'node:assert/strict';
 import {
   parseLine, parseQtyLine, parseDiskon, rowsFromLinesDetail, summarizeRows, validateRow, cekHarga, cariSelisih,
   bestMatch, emptyDb, applyPurchase, ensureStok, detailProduk, rekapPengeluaran, kartuStok, buildKeluarPayload,
-  validateBatalPayload, TOKO_KODE, SEBAB_KELUAR, barisRagu, daftarRagu, confBarisPakai,
+  validateBatalPayload, TOKO_KODE, SEBAB_KELUAR, barisRagu, daftarRagu, confBarisPakai, koreksiDariRows, saranKoreksi,
+  validatePayload,
 } from '../src/legacy/core.js';
 import type {
+  KoreksiAngka, KoreksiTersimpan, PetaKoreksi,
   BarisNota, CekHargaHasil, DbInti, HasilBaris, RingkasanBaris, SaranSelisih, StatusBarisNota, TokoKode,
 } from '../src/legacy/core.js';
 import type { Db, Pembelian } from '../src/lib/store';
@@ -32,6 +34,13 @@ pastikan<Sama<BarisNota['conf'], number | undefined>>(true);
 pastikan<Sama<ReturnType<typeof barisRagu>, boolean>>(true);
 pastikan<Sama<ReturnType<typeof daftarRagu>, number[]>>(true);
 pastikan<Sama<ReturnType<typeof confBarisPakai>, number | null>>(true);
+// koreksi angka per supplier
+pastikan<Sama<BarisNota['asli'], { qty: string; harga: string } | undefined>>(true);
+pastikan<Sama<ReturnType<typeof koreksiDariRows>, KoreksiAngka[]>>(true);
+pastikan<Sama<ReturnType<typeof saranKoreksi>, KoreksiTersimpan[]>>(true);
+pastikan<Sama<Db['koreksi'], PetaKoreksi>>(true);
+const _vk = validatePayload({});
+if (_vk.ok) { const _k: KoreksiAngka[] = _vk.value.koreksi; void _k; }
 
 test('parseLine: hasil sukses dan gagal dibedakan lewat error', () => {
   const ok = parseLine('Indomie Goreng 5 x 3.500');

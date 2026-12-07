@@ -5,7 +5,9 @@ import { create } from 'zustand';
 import {
   emptyDb, ensureStok, normKey, applyPurchase, applyEdit, applyOpname, applyPindah, applyKeluar, applyBatal,
   buildPayload, buildEditPayload, buildOpnamePayload, buildPindahPayload, buildKeluarPayload, buildBatasPayload, buildBatalPayload,
+  pelajariKoreksi,
 } from '@/legacy/core.js';
+import type { KoreksiAngka, PetaKoreksi } from '@/legacy/core.js';
 import { syncNow } from '@/legacy/sync.js';
 import { fotoDel, fotoGet } from '@/lib/idb';
 import { getToken, kunciData, modeHeaders } from '@/lib/api';
@@ -27,6 +29,8 @@ export type Db = {
   pembelian: Pembelian[];
   opname: { nama: string; tokoKode: Toko; sebelum: number; sesudah: number; alasan: string; waktu?: string }[];
   alias: Record<string, string>;
+  /** koreksi angka OCR per supplier (kunci = normKey nama supplier) */
+  koreksi: PetaKoreksi;
   batas: Record<number, { A: number | null; B: number | null }>;
   harga: Record<number, { terakhir: number | null; rata: number | null }>;
   supplier: string[];
@@ -47,12 +51,13 @@ function muat(): Db {
     db.outbox ??= [];
     db.opname ??= [];
     db.alias ??= {};
+    db.koreksi ??= {};
     db.batas ??= {};
     db.harga ??= {};
     db.supplier ??= [];
     return db;
   } catch {
-    return { ...emptyDb(), outbox: [], opname: [], alias: {}, batas: {}, harga: {}, supplier: [] } as Db;
+    return { ...emptyDb(), outbox: [], opname: [], alias: {}, koreksi: {}, batas: {}, harga: {}, supplier: [] } as Db;
   }
 }
 
@@ -64,7 +69,7 @@ type State = {
   simpan: () => void;
   runSync: () => Promise<void>;
   setStatus: (s: StatusSync) => void;
-  simpanPembelian: (input: InputNota, opts: { totalNota: number | null; rawText: string } & DataFoto) => Pembelian;
+  simpanPembelian: (input: InputNota, opts: { totalNota: number | null; rawText: string; koreksi?: KoreksiAngka[] } & DataFoto) => Pembelian;
   simpanEdit: (rec: Pembelian, input: InputNota, alasan: string, totalNota: number | null) => void;
   batalkan: (rec: Pembelian, alasan: string) => Promise<void>;
   opname: (produkId: number, toko: Toko, qtyBaru: number, alasan: string) => void;
@@ -119,7 +124,10 @@ export const useKulak = create<State>((set, get) => {
           set({ status: { state: 'busy', text: 'Menyinkronkan…' } });
           await syncNow({
             getDb: () => get().db,
-            setDb: (next: Db) => set({ db: { ...next, alias: { ...get().db.alias, ...(next.alias ?? {}) } }, versi: get().versi + 1 }),
+            setDb: (next: Db) => set({
+              db: { ...next, alias: { ...get().db.alias, ...(next.alias ?? {}) }, koreksi: { ...get().db.koreksi, ...(next.koreksi ?? {}) } },
+              versi: get().versi + 1,
+            }),
             saveDb: () => get().simpan(),
             fotoGet,
             fotoDel,
@@ -134,15 +142,17 @@ export const useKulak = create<State>((set, get) => {
       }
     },
 
-    simpanPembelian: (input, { totalNota, rawText, fotoIds, ocr, ocrGt }) => {
+    simpanPembelian: (input, { totalNota, rawText, fotoIds, ocr, ocrGt, koreksi }) => {
       let rec!: Pembelian;
       ubah((db) => {
         const clientId = idBaru();
         rec = applyPurchase(db, input) as Pembelian;
         rec.items.forEach((it, i) => { it.teks = input.items[i].teks; });
         Object.assign(rec, { clientId, lokal: true, totalNota });
-        db.outbox.push(buildPayload({ ...input, clientId, totalNota, rawText, fotoIds, ocr, ocrGt }));
+        db.outbox.push(buildPayload({ ...input, clientId, totalNota, rawText, fotoIds, ocr, ocrGt, koreksi }));
         learnAlias(db, input.items);
+        // koreksi angka langsung dipakai di HP ini, sebelum sinkron (server menghitung ulang dari antrean)
+        pelajariKoreksi(db.koreksi, normKey(input.supplier), koreksi);
       });
       set({ status: { state: 'busy', text: `Tersimpan di perangkat: ${rec.items.length} item ke Toko ${rec.tokoSimpan}.` } });
       void get().runSync();
@@ -165,7 +175,8 @@ export const useKulak = create<State>((set, get) => {
           const q = queued as Record<string, unknown>;
           const fotoIds = (q.fotoIds as string[]) ?? (q.fotoId ? [q.fotoId as string] : []);
           const fotoUrls = (q.fotoUrls as string[]) ?? (q.fotoUrl ? [q.fotoUrl as string] : []);
-          Object.assign(queued, buildPayload({ ...input, clientId: queued.clientId, rawText: q.rawText, fotoIds, totalNota, ocr: q.ocr, ocrGt: q.ocrGt }), { fotoUrls });
+          const koreksi = q.koreksi as KoreksiAngka[] | undefined;
+          Object.assign(queued, buildPayload({ ...input, clientId: queued.clientId, rawText: q.rawText, fotoIds, totalNota, ocr: q.ocr, ocrGt: q.ocrGt, koreksi }), { fotoUrls });
         } else {
           db.outbox.push(buildEditPayload({ ...input, clientId: idBaru(), pembelianId: rec.id, alasan, totalNota }));
         }
@@ -235,7 +246,7 @@ export const useKulak = create<State>((set, get) => {
 
     // database simulasi dikosongkan dari Master: data lokal simulasi ikut dikosongkan
     kosongkanLokal: () => {
-      set({ db: { ...emptyDb(), outbox: [], opname: [], alias: {}, batas: {}, harga: {}, supplier: [] } as Db, versi: get().versi + 1 });
+      set({ db: { ...emptyDb(), outbox: [], opname: [], alias: {}, koreksi: {}, batas: {}, harga: {}, supplier: [] } as Db, versi: get().versi + 1 });
       get().simpan();
       void get().runSync();
     },
