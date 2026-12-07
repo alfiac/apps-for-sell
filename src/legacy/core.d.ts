@@ -63,12 +63,14 @@ export declare function barisTumpangTindih(sebelum: readonly string[], berikut: 
 export type BarisEditor = { nama: string; qty: string; harga: string };
 export type BarisNota = BarisEditor & {
   teks: string; peringatan?: string; saranHarga?: string; saranQty?: string; diskon?: string;
+  /** keyakinan OCR terendah (0-100) dari baris teks pembentuknya; tidak ada = diketik / sudah dicek */
+  conf?: number;
 };
 export type StatusBarisNota = {
   jenis: 'satu' | 'nama' | 'qty' | 'yatim-nama' | 'yatim-qty' | 'diskon' | 'lain';
   pasang?: number;
 };
-export type OpsiBaris = { yatim?: boolean };
+export type OpsiBaris = { yatim?: boolean; conf?: readonly (number | null | undefined)[] };
 export type GalatBaris = Partial<Record<'nama' | 'qty' | 'harga', string>>;
 export type RingkasanBaris = { total: number; errors: number; totalNota: number | null; selisih: number | null };
 
@@ -81,6 +83,10 @@ export declare function rowsFromLinesDetail(
   lines: readonly string[], alias?: Record<string, string>, opsi?: OpsiBaris,
 ): { rows: BarisNota[]; status: (StatusBarisNota | null)[] };
 export declare function rowsFromLines(lines: readonly string[], alias?: Record<string, string>, opsi?: OpsiBaris): BarisNota[];
+export declare const BATAS_CONF_BARIS: number;
+export declare function barisRagu(row: { conf?: number } | null | undefined, batas?: number): boolean;
+export declare function daftarRagu(rows: readonly { conf?: number }[], batas?: number): number[];
+export declare function confBarisPakai(refs: readonly { teks: string; asli: string; conf: number }[]): number | null;
 export declare function summarizeRows(rows: readonly { nama?: unknown; qty?: unknown; harga?: unknown }[], totalNotaStr: unknown): RingkasanBaris;
 
 // ---------- Harga ----------

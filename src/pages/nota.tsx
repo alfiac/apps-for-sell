@@ -10,7 +10,7 @@ import { Field, Input } from '@/components/ui/input';
 import { Chip, Seg } from '@/components/ui/seg';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { GambarFoto } from '@/components/foto-nota';
-import { bestMatch, cariSelisih, cekHarga, normKey, parseAngka, peringatanNota, summarizeRows, validateRow } from '@/legacy/core.js';
+import { barisRagu, bestMatch, cariSelisih, cekHarga, daftarRagu, normKey, parseAngka, peringatanNota, summarizeRows, validateRow } from '@/legacy/core.js';
 import type { CekHargaHasil as CekHarga, SaranSelisih } from '@/legacy/core.js';
 import { bacaBatasNaik } from '@/lib/tampilan';
 import { useNota, type Row } from '@/lib/nota';
@@ -58,6 +58,7 @@ export default function Nota() {
   const nav = useNavigate();
   const [msg, setMsg] = useState('');
   const [cek, setCek] = useState<{ peringatan: string[]; lanjut: () => void } | null>(null);
+  const [hanyaRagu, setHanyaRagu] = useState(false);
 
   if (!editor) {
     return (
@@ -97,6 +98,9 @@ export default function Nota() {
     else if (x.jenis === 'dobel') hapusRow(x.i);
   };
   const daftarFoto = isEdit ? editor.fotoUrls ?? [] : halaman.map((h) => h.foto.url);
+  // baris yang OCR-nya kurang yakin: cukup baris ini yang dicek dengan foto
+  const ragu = daftarRagu(editor.rows);
+  const saringRagu = hanyaRagu && ragu.length > 0;
 
   function simpan() {
     setMsg('');
@@ -124,6 +128,7 @@ export default function Nota() {
     // peringatan: tanggal mundur / masa depan, dan produk yang sudah di-opname setelah tanggal nota
     const peringatan = peringatanNota({ tanggal: input.tanggal, toko: input.tokoSimpan, items }, db.opname, hariIni());
     editor!.rows.forEach((row, i) => { const t = teksHarga(items[i].nama, cekRow(row), items[i].harga); if (t) peringatan.push(t); });
+    if (ragu.length) peringatan.push(`${ragu.length} baris belum dicek (OCR kurang yakin): baris ${[...ragu].sort((a, b) => a - b).map((x) => x + 1).join(', ')}.`);
     if (s.selisih != null && Math.abs(s.selisih) >= 1) peringatan.push(`Total hitungan beda ${rupiah(Math.abs(s.selisih))} dari total di nota.`);
     if (peringatan.length) setCek({ peringatan, lanjut: jalankan });
     else jalankan();
@@ -157,8 +162,16 @@ export default function Nota() {
       </Card>
 
       <Card title={`Barang (${editor.rows.length})`}>
+        {ragu.length ? (
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-[var(--warning)] px-3 py-2 text-sm">
+            <span className="flex-1">{ragu.length} baris kurang yakin dibaca (ditandai kuning). Cukup cek baris itu dengan foto nota, lalu tekan Sudah benar atau betulkan angkanya.</span>
+            <Button size="sm" variant="outline" aria-pressed={saringRagu} onClick={() => setHanyaRagu(!saringRagu)}>{saringRagu ? 'Tampilkan semua' : 'Hanya yang perlu dicek'}</Button>
+          </div>
+        ) : null}
         <ol className="flex flex-col gap-3">
           {editor.rows.map((row, i) => {
+            const curiga = barisRagu(row);
+            if (saringRagu && !curiga) return null;
             const err = validateRow(row);
             const first = err.nama ?? err.qty ?? err.harga;
             const lama = produkPerKey.has(normKey(row.nama));
@@ -169,7 +182,7 @@ export default function Nota() {
             const showTeks = row.teks && normKey(row.teks) !== normKey(row.nama);
             const merah = (f: 'nama' | 'qty' | 'harga') => (err[f] ? 'border-[var(--danger)]' : '');
             return (
-              <li key={i} className={cn('flex flex-col gap-2 rounded-xl border border-[var(--border)] p-2', first && 'bg-[var(--danger)]/5')}>
+              <li key={i} className={cn('flex flex-col gap-2 rounded-xl border border-[var(--border)] p-2', first && 'bg-[var(--danger)]/5', curiga && !first && 'border-[var(--warning)] bg-[var(--warning)]/20')}>
                 <div className="flex items-start gap-2">
                   <span className="w-5 pt-2 text-xs text-[var(--muted)]">{i + 1}</span>
                   <div className="flex flex-1 flex-col gap-1">
@@ -189,6 +202,8 @@ export default function Nota() {
                 </div>
                 <div className="flex flex-wrap items-center gap-1 pl-7 text-xs">
                   {first ? <Chip tone="bad">{first}</Chip> : lama ? <Chip tone="ok">produk lama</Chip> : <Chip tone="new">produk baru</Chip>}
+                  {curiga ? <Chip tone="warn">OCR kurang yakin ({row.conf}%), cek dengan foto</Chip> : null}
+                  {curiga ? <button type="button" className={tombolSaran} onClick={() => setRow(i, { conf: undefined })}>Sudah benar</button> : null}
                   {saran ? <button type="button" className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[var(--accent)]" onClick={() => setRow(i, { teks: row.teks || row.nama, nama: saran.nama })}>mirip: {saran.nama}?</button> : null}
                   {!first && row.peringatan ? <Chip tone="warn">{row.peringatan}</Chip> : null}
                   {!first && row.peringatan && row.saranHarga ? <button type="button" className={tombolSaran} onClick={() => setRow(i, { harga: row.saranHarga! }, true)}>{row.diskon ? `pakai harga bersih ${angka(Number(row.saranHarga))}?` : `harga mungkin ${angka(Number(row.saranHarga))}?`}</button> : null}
