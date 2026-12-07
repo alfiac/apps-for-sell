@@ -41,7 +41,7 @@ Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 - [x] Gabung produk duplikat, arsip produk
 - [x] Pindah stok Toko A ↔ Toko B
 - [x] Detail produk: riwayat beli, harga terakhir, harga rata-rata
-- [x] Grafik riwayat harga beli per produk di detail produk (per tanggal beli, naik/turun sejak awal dan per pembelian, ketuk titik untuk supplier; tanpa library grafik, offline) (8 Des 2026, PR #?, belum di-merge)
+- [x] Grafik riwayat harga beli per produk di detail produk (per tanggal beli, naik/turun sejak awal dan per pembelian, ketuk titik untuk supplier; tanpa library grafik, offline) (8 Des 2026, PR #7, belum di-merge)
 - [x] Batas stok minimum per produk per toko + daftar "Perlu kulak" (juga di Beranda)
 - [ ] Barang keluar / penjualan (stok berkurang karena terjual)
 - [x] Barang rusak / hilang (pengurangan dengan sebab, terpisah dari opname; dari detail produk)
