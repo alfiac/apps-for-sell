@@ -79,8 +79,12 @@ export const pembelian = pgTable(
     supplierId: bigint('supplier_id', { mode: 'number' }).references(() => supplier.id),
     fotoUrls: jsonb('foto_urls'),
     dibatalkanPada: timestamp('dibatalkan_pada', { withTimezone: true }),
+    bayar: text('bayar').notNull().default('lunas'),
+    jatuhTempo: date('jatuh_tempo', { mode: 'string' }),
+    lunasPada: timestamp('lunas_pada', { withTimezone: true }),
   },
   (t) => [
+    check('pembelian_bayar_check', sql`${t.bayar} IN ('lunas', 'tempo')`),
     index('pembelian_tanggal_idx').on(t.tanggal),
     index('pembelian_supplier_idx').on(t.supplierId),
   ],
@@ -127,6 +131,24 @@ export const pembelianBatal = pgTable('pembelian_batal', {
   alasan: text('alasan').notNull(),
   dibuatPada: dibuatPada(),
 });
+
+// Jejak perubahan status pembayaran nota (v0.14)
+export const pembelianBayar = pgTable(
+  'pembelian_bayar',
+  {
+    id: idBigserial(),
+    clientId: text('client_id').notNull().unique(),
+    pembelianId: bigint('pembelian_id', { mode: 'number' }).notNull().references(() => pembelian.id, { onDelete: 'cascade' }),
+    bayar: text('bayar').notNull(),
+    jatuhTempo: date('jatuh_tempo', { mode: 'string' }),
+    catatan: text('catatan').notNull().default(''),
+    dibuatPada: dibuatPada(),
+  },
+  (t) => [
+    check('pembelian_bayar_bayar_check', sql`${t.bayar} IN ('lunas', 'tempo')`),
+    index('pembelian_bayar_pembelian_idx').on(t.pembelianId),
+  ],
+);
 
 export const stokOpname = pgTable(
   'stok_opname',
@@ -230,6 +252,7 @@ export const schema = {
   pembelianItem,
   pembelianRevisi,
   pembelianBatal,
+  pembelianBayar,
   stokOpname,
   aliasProduk,
   stokMutasi,

@@ -210,3 +210,21 @@ ALTER TABLE toko ADD COLUMN IF NOT EXISTS urutan int NOT NULL DEFAULT 0;
 UPDATE toko SET urutan = CASE kode WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE urutan END WHERE urutan = 0;
 -- Pembagian qty satu barang ke beberapa toko: { "A": 6, "B": 4 }. NULL = semua ke pembelian.toko_kode.
 ALTER TABLE pembelian_item ADD COLUMN IF NOT EXISTS alokasi jsonb;
+
+-- ---------- v0.14: status pembayaran nota (lunas / tempo) dan utang per supplier ----------
+-- bayar: status sekarang. 'tempo' = belum dibayar sampai jatuh_tempo (dihitung sebagai utang).
+-- lunas_pada: waktu nota tempo ditandai lunas (NULL untuk nota yang dibayar tunai saat beli).
+ALTER TABLE pembelian ADD COLUMN IF NOT EXISTS bayar text NOT NULL DEFAULT 'lunas' CHECK (bayar IN ('lunas', 'tempo'));
+ALTER TABLE pembelian ADD COLUMN IF NOT EXISTS jatuh_tempo date;
+ALTER TABLE pembelian ADD COLUMN IF NOT EXISTS lunas_pada timestamptz;
+-- Jejak setiap perubahan status pembayaran (tandai lunas, jadikan tempo, ubah jatuh tempo).
+CREATE TABLE IF NOT EXISTS pembelian_bayar (
+  id           bigserial PRIMARY KEY,
+  client_id    text NOT NULL UNIQUE,
+  pembelian_id bigint NOT NULL REFERENCES pembelian(id) ON DELETE CASCADE,
+  bayar        text NOT NULL CHECK (bayar IN ('lunas', 'tempo')),
+  jatuh_tempo  date,
+  catatan      text NOT NULL DEFAULT '',
+  dibuat_pada  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS pembelian_bayar_pembelian_idx ON pembelian_bayar (pembelian_id);

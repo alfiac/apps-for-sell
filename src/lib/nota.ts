@@ -21,6 +21,7 @@ export type Row = { teks: string; nama: string; qty: string; harga: string; peri
 export type Editor = {
   mode: 'baru' | 'edit'; recId: number | null; rows: Row[]; supplier: string; tanggal: string; toko: Toko;
   totalNota: string; alasan: string; fotoUrls?: string[];
+  bayar?: 'lunas' | 'tempo'; jatuhTempo?: string; // status pembayaran, hanya untuk nota baru
 };
 
 export const barisKosong = (): Row => ({ teks: '', nama: '', qty: '', harga: '' });

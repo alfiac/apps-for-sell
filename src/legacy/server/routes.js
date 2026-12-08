@@ -27,6 +27,7 @@ export function makeRouter(handlers) {
   'GET kartu-stok': handlers.getKartuStokHandler,
   'POST batas': handlers.postBatas,
   'POST pembelian-batal': handlers.postBatal,
+  'POST pembelian-bayar': handlers.postBayar,
   'GET revisi': handlers.getRevisiHandler,
   'GET state': handlers.getStateHandler,
   };

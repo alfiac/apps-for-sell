@@ -6,11 +6,12 @@ import { Card, StatCard } from '@/components/ui/card';
 import { gantiMode, useBukaContoh } from '@/components/fab-menu';
 import { useBantuan } from '@/components/bantuan';
 import { isSimulasi } from '@/lib/api';
+import { daftarUtang } from '@/legacy/core.js';
 import { belanjaBulanIni, getCaraNilai, hitungKulak, hitungNilai } from '@/lib/hitung';
 import { MENU } from '@/lib/menu';
 import { useNota } from '@/lib/nota';
 import { useKulak } from '@/lib/store';
-import { angka, rupiah } from '@/lib/utils';
+import { angka, hariLokal, rupiah } from '@/lib/utils';
 import { useToko } from '@/lib/toko';
 
 const tile = 'flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 text-left hover:bg-[var(--border)]/50';
@@ -30,10 +31,11 @@ export default function Beranda() {
   const bukaBantuan = useBantuan((s) => s.buka);
   const bukaKosong = useNota((s) => s.bukaKosong);
   // ringkasan hanya dihitung ulang bila data berubah (store membuat referensi db baru di setiap perubahan)
-  const { bulan, nilai, kulak } = useMemo(
-    () => ({ bulan: belanjaBulanIni(db), nilai: hitungNilai(db, getCaraNilai()), kulak: hitungKulak(db) }),
+  const { bulan, nilai, kulak, utang } = useMemo(
+    () => ({ bulan: belanjaBulanIni(db), nilai: hitungNilai(db, getCaraNilai()), kulak: hitungKulak(db), utang: daftarUtang(db, hariLokal()) }),
     [db],
   );
+  const ingatUtang = utang.telat.jumlah + utang.segera.jumlah;
 
   return (
     <PageLayout title={sapaan()} back={null} bantuan="beranda">
@@ -45,6 +47,15 @@ export default function Beranda() {
       {kulak.length ? (
         <button type="button" onClick={() => nav('/stok#kulak')} className="flex items-center justify-between gap-2 rounded-2xl bg-[var(--warning)] p-3 text-left">
           <span className="flex flex-col"><strong>{kulak.length} barang perlu kulak</strong><span className="text-sm">{kulak.slice(0, 3).map((x) => x.nama).join(', ')}{kulak.length > 3 ? ', …' : ''}</span></span>
+          <ChevronRight className="size-5" />
+        </button>
+      ) : null}
+      {utang.nota.length ? (
+        <button type="button" onClick={() => nav('/utang')} className={`flex items-center justify-between gap-2 rounded-2xl p-3 text-left ${ingatUtang ? 'bg-[var(--warning)]' : 'border border-[var(--border)] bg-[var(--card)]'}`}>
+          <span className="flex flex-col">
+            <strong>Utang supplier {rupiah(utang.total)}</strong>
+            <span className="text-sm">{utang.telat.jumlah ? `${utang.telat.jumlah} nota lewat jatuh tempo (${rupiah(utang.telat.total)})` : utang.segera.jumlah ? `${utang.segera.jumlah} nota jatuh tempo dalam 3 hari` : `${utang.nota.length} nota tempo`}</span>
+          </span>
           <ChevronRight className="size-5" />
         </button>
       ) : null}

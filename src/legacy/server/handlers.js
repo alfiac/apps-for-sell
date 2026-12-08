@@ -1,5 +1,5 @@
-import { normKey, validatePayload, validateEditPayload, validateOpnamePayload, validatePindahPayload, validateKeluarPayload, validateBatasPayload, validateBatalPayload } from '../core.js';
-import { savePembelian, getState, editPembelian, saveOpname, getRevisi, getLaporan, savePindah, saveKeluar, getKartuStok, setBatas, batalkanPembelian } from './repo.js';
+import { normKey, validatePayload, validateEditPayload, validateOpnamePayload, validatePindahPayload, validateKeluarPayload, validateBatasPayload, validateBatalPayload, validateBayarPayload } from '../core.js';
+import { savePembelian, getState, editPembelian, saveOpname, getRevisi, getLaporan, savePindah, saveKeluar, getKartuStok, setBatas, batalkanPembelian, simpanBayar } from './repo.js';
 import { json, checkToken, serverError } from './http.js';
 import { makeMasterToken, verifyMasterToken, checkPassword, listTable, mergeProduk, setAktif, kosongkanData, tambahToko, ubahToko, TABLES } from './master.js';
 
@@ -249,6 +249,23 @@ export function makeHandlers(deps) {
     }
   }
 
+  // POST /api/pembelian-bayar { clientId, pembelianId, bayar: 'lunas'|'tempo', jatuhTempo?, catatan? }
+  async function postBayar(request) {
+    const denied = checkToken(request, env);
+    if (denied) return denied;
+    const body = await request.json().catch(() => undefined);
+    if (body === undefined) return json({ error: 'Body harus JSON.' }, 400);
+    const v = validateBayarPayload(body);
+    if (!v.ok) return json({ error: v.error }, 400);
+    try {
+      const r = await simpanBayar(await db(), v.value);
+      if (r.notFound) return json({ error: 'Pembelian tidak ditemukan di server atau sudah dibatalkan.' }, 404);
+      return json(r, r.duplikat ? 200 : 201);
+    } catch (err) {
+      return serverError(err);
+    }
+  }
+
   // POST /api/pembelian-foto { clientId, fotoUrls: [...] } (atau fotoUrl tunggal):
   // pasang foto yang menyusul ke pembelian yang sudah tersimpan
   async function postFotoSusulan(request) {
@@ -371,6 +388,6 @@ export function makeHandlers(deps) {
 
   return {
     getStateHandler, postPembelian, postFoto, postEdit, postOpname, getRevisiHandler, healthHandler,
-    postMasterLogin, getMasterTable, postMasterAction, getLaporanHandler, postFotoSusulan, getFotoLihat, postPindah, postKeluar, getKartuStokHandler, postBatas, postBatal,
+    postMasterLogin, getMasterTable, postMasterAction, getLaporanHandler, postFotoSusulan, getFotoLihat, postPindah, postKeluar, getKartuStokHandler, postBatas, postBatal, postBayar,
   };
 }

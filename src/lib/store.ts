@@ -3,8 +3,9 @@
 // - setiap aksi mengubah db lokal dulu, masuk antrean, lalu sinkron (sync.js lama) bila online
 import { create } from 'zustand';
 import {
-  emptyDb, ensureStok, setDaftarToko, normKey, applyPurchase, applyEdit, applyOpname, applyPindah, applyKeluar, applyBatal,
-  buildPayload, buildEditPayload, buildOpnamePayload, buildPindahPayload, buildKeluarPayload, buildBatasPayload, buildBatalPayload,
+  emptyDb, ensureStok, setDaftarToko, normKey, applyPurchase, applyEdit, applyOpname, applyPindah, applyKeluar, applyBatal, applyBayar,
+  buildPayload, buildEditPayload, buildOpnamePayload, buildPindahPayload, buildKeluarPayload, buildBatasPayload, buildBatalPayload, buildBayarPayload, validateBayarPayload,
+  type StatusBayar,
 } from '@/legacy/core.js';
 import { syncNow } from '@/legacy/sync.js';
 import { fotoDel, fotoGet } from '@/lib/idb';
@@ -19,7 +20,11 @@ export type Item = { produkId?: number; nama: string; teks?: string; qty: number
 export type Pembelian = {
   id: number; clientId: string | null; tanggal: string; supplier: string; tokoSimpan: Toko; total: number;
   totalNota: number | null; fotoUrls?: string[]; fotoUrl?: string | null; revisi?: number; lokal?: boolean; items: Item[];
+  bayar?: StatusBayar; jatuhTempo?: string | null; lunasPada?: string | null;
 };
+// Nota tempo belum lunas dari server (termasuk yang lebih lama dari riwayat pembelian di HP)
+export type Utang = { id: number; clientId: string | null; tanggal: string; supplier: string; tokoSimpan: Toko; total: number; jatuhTempo: string | null };
+export type { StatusBayar };
 export type Produk = { id: number; nama: string; key: string; aktif?: boolean };
 export type Outbox = Record<string, unknown> & { type?: string; clientId: string; error?: string };
 export type Db = {
@@ -32,11 +37,12 @@ export type Db = {
   batas: Record<number, Record<string, number | null>>;
   harga: Record<number, { terakhir: number | null; rata: number | null }>;
   supplier: string[];
+  utang?: Utang[];
   outbox: Outbox[];
   nextId: number;
 };
 export type StatusSync = { state: 'ok' | 'busy' | 'warn' | 'error' | 'offline'; text: string };
-export type InputNota = { tanggal: string; supplier: string; tokoSimpan: Toko; items: Item[] };
+export type InputNota = { tanggal: string; supplier: string; tokoSimpan: Toko; items: Item[]; bayar?: StatusBayar; jatuhTempo?: string | null };
 export type DataFoto = { fotoIds: string[]; ocr: unknown; ocrGt: unknown };
 
 const STORAGE_KEY = () => kunciData('kulak-db-v1');
@@ -52,6 +58,7 @@ function muat(): Db {
     db.batas ??= {};
     db.harga ??= {};
     db.supplier ??= [];
+    db.utang ??= [];
     if (db.toko?.length) setDaftarToko(db.toko.filter((t: { aktif: boolean }) => t.aktif).map((t: { kode: string }) => t.kode));
     return db;
   } catch {
@@ -70,6 +77,7 @@ type State = {
   simpanPembelian: (input: InputNota, opts: { totalNota: number | null; rawText: string } & DataFoto) => Pembelian;
   simpanEdit: (rec: Pembelian, input: InputNota, alasan: string, totalNota: number | null) => void;
   batalkan: (rec: Pembelian, alasan: string) => Promise<void>;
+  ubahBayar: (pembelianId: number, bayar: StatusBayar, jatuhTempo: string | null, catatan?: string) => void;
   opname: (produkId: number, toko: Toko, qtyBaru: number, alasan: string) => void;
   pindah: (produkId: number, dari: Toko, ke: Toko, qty: number, alasan: string) => void;
   keluar: (produkId: number, toko: Toko, qty: number, sebab: Sebab, alasan: string) => void;
@@ -143,7 +151,8 @@ export const useKulak = create<State>((set, get) => {
         const clientId = idBaru();
         rec = applyPurchase(db, input) as Pembelian;
         rec.items.forEach((it, i) => { it.teks = input.items[i].teks; });
-        Object.assign(rec, { clientId, lokal: true, totalNota });
+        const tempo = input.bayar === 'tempo';
+        Object.assign(rec, { clientId, lokal: true, totalNota, bayar: tempo ? 'tempo' : 'lunas', jatuhTempo: tempo ? input.jatuhTempo ?? null : null });
         db.outbox.push(buildPayload({ ...input, clientId, totalNota, rawText, fotoIds, ocr, ocrGt }));
         learnAlias(db, input.items);
       });
@@ -168,7 +177,11 @@ export const useKulak = create<State>((set, get) => {
           const q = queued as Record<string, unknown>;
           const fotoIds = (q.fotoIds as string[]) ?? (q.fotoId ? [q.fotoId as string] : []);
           const fotoUrls = (q.fotoUrls as string[]) ?? (q.fotoUrl ? [q.fotoUrl as string] : []);
-          Object.assign(queued, buildPayload({ ...input, clientId: queued.clientId, rawText: q.rawText, fotoIds, totalNota, ocr: q.ocr, ocrGt: q.ocrGt }), { fotoUrls });
+          // status bayar tetap; jatuh tempo tidak boleh jatuh sebelum tanggal nota yang baru
+          const jt = (q.jatuhTempo as string | null) ?? null;
+          const jatuhTempo = jt && jt < input.tanggal ? input.tanggal : jt;
+          if (rec.bayar === 'tempo') rec.jatuhTempo = jatuhTempo;
+          Object.assign(queued, buildPayload({ ...input, clientId: queued.clientId, rawText: q.rawText, fotoIds, totalNota, ocr: q.ocr, ocrGt: q.ocrGt, bayar: q.bayar as StatusBayar | undefined, jatuhTempo }), { fotoUrls });
         } else {
           db.outbox.push(buildEditPayload({ ...input, clientId: idBaru(), pembelianId: rec.id, alasan, totalNota }));
         }
@@ -196,6 +209,28 @@ export const useKulak = create<State>((set, get) => {
         for (const id of (q.fotoIds as string[]) ?? (q.fotoId ? [q.fotoId as string] : [])) await fotoDel(id).catch(() => {});
       }
       set({ status: { state: 'busy', text: `Pembelian ${rec.tanggal} dibatalkan, stok dikembalikan.` } });
+      void get().runSync();
+    },
+
+    // Tandai lunas, jadikan tempo, atau ubah jatuh tempo. Pembelian yang belum terkirim cukup diubah di antreannya.
+    ubahBayar: (pembelianId, bayar, jatuhTempo, catatan = '') => {
+      const db = get().db;
+      const rec = db.pembelian.find((p) => p.id === pembelianId);
+      if (rec && baruTerkirim(db, rec)) {
+        void get().runSync();
+        throw new Error('Pembelian ini baru saja terkirim. Tunggu sinkron selesai, lalu ubah lagi.');
+      }
+      const payload = buildBayarPayload({ clientId: idBaru(), pembelianId, bayar, jatuhTempo, catatan });
+      const cek = validateBayarPayload(payload);
+      if (!cek.ok) throw new Error(cek.error);
+      if (bayar === 'tempo' && rec && jatuhTempo! < rec.tanggal) throw new Error('Jatuh tempo tidak boleh sebelum tanggal nota.');
+      const queued = rec ? antreanPembelian(db, rec) : undefined;
+      ubah((db) => {
+        applyBayar(db, pembelianId, { bayar, jatuhTempo });
+        if (queued) Object.assign(queued, { bayar, jatuhTempo: payload.jatuhTempo });
+        else db.outbox.push(payload);
+      });
+      set({ status: { state: 'busy', text: bayar === 'lunas' ? 'Nota ditandai lunas.' : `Nota tempo sampai ${jatuhTempo}.` } });
       void get().runSync();
     },
 
@@ -237,7 +272,7 @@ export const useKulak = create<State>((set, get) => {
 
     // database simulasi dikosongkan dari Master: data lokal simulasi ikut dikosongkan
     kosongkanLokal: () => {
-      set({ db: { ...emptyDb(), outbox: [], opname: [], alias: {}, batas: {}, harga: {}, supplier: [] } as Db, versi: get().versi + 1 });
+      set({ db: { ...emptyDb(), outbox: [], opname: [], alias: {}, batas: {}, harga: {}, supplier: [], utang: [] } as Db, versi: get().versi + 1 });
       get().simpan();
       void get().runSync();
     },

@@ -62,3 +62,24 @@ export declare function rapikanAngka(...args: any[]): any;
 export declare function parseDiskon(...args: any[]): any;
 export declare function cekHarga(...args: any[]): any;
 export declare function cariSelisih(...args: any[]): any;
+export type StatusBayar = 'lunas' | 'tempo';
+export declare const STATUS_BAYAR: StatusBayar[];
+export declare function tambahHari(tanggal: string, n: number): string;
+export declare function selisihHari(a: string, b: string): number;
+export declare function buildBayarPayload(args: { clientId: string; pembelianId: number; bayar: StatusBayar; jatuhTempo?: string | null; catatan?: string }): {
+  type: 'bayar'; clientId: string; pembelianId: number; bayar: StatusBayar; jatuhTempo: string | null; catatan: string;
+};
+export declare function validateBayarPayload(body: unknown):
+  | { ok: true; value: { clientId: string; pembelianId: number; bayar: StatusBayar; jatuhTempo: string | null; catatan: string } }
+  | { ok: false; error: string };
+export declare function applyBayar(db: any, pembelianId: number, ubah: { bayar: StatusBayar; jatuhTempo?: string | null }, waktu?: string): any;
+export type NotaUtang = {
+  id: number; clientId: string | null; tanggal: string; supplier: string; tokoSimpan: string; total: number; jatuhTempo: string | null;
+  lokal: boolean; sisaHari: number | null; status: 'telat' | 'segera' | 'nanti';
+};
+export type UtangSupplier = { supplier: string; total: number; jumlah: number; telat: number; totalTelat: number; terdekat: string | null };
+export type DaftarUtang = {
+  nota: NotaUtang[]; perSupplier: UtangSupplier[]; total: number;
+  telat: { jumlah: number; total: number }; segera: { jumlah: number; total: number };
+};
+export declare function daftarUtang(db: any, hariIni: string, segeraHari?: number): DaftarUtang;
