@@ -29,7 +29,7 @@ Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 - [x] Peringatan tanggal nota mundur / masa depan, dan produk yang sudah di-opname setelah tanggal nota
 - [x] Batalkan pembelian dengan alasan (stok dikembalikan, tercatat di mutasi, nota tetap ada sebagai jejak)
 - [ ] Retur ke supplier (barang dikembalikan, stok berkurang)
-- [x] Status pembayaran nota: lunas / tempo + jatuh tempo saat simpan nota, halaman **Utang supplier** (total, lewat jatuh tempo, per supplier, tandai lunas, ubah jatuh tempo), pengingat di Beranda, tombol Pembayaran di riwayat; jalan offline; kolom `pembelian.bayar/jatuh_tempo/lunas_pada` + tabel jejak `pembelian_bayar` (8 Des 2026, PR #NOMOR, belum di-merge)
+- [x] Status pembayaran nota: lunas / tempo + jatuh tempo saat simpan nota, halaman **Utang supplier** (total, lewat jatuh tempo, per supplier, tandai lunas, ubah jatuh tempo), pengingat di Beranda, tombol Pembayaran di riwayat; jalan offline; kolom `pembelian.bayar/jatuh_tempo/lunas_pada` + tabel jejak `pembelian_bayar` (8 Des 2026, PR #8, belum di-merge)
 - [ ] Biaya tambahan per nota (ongkir, diskon nota) dibagi ke barang
 
 ## 2. Stok Toko A / Toko B
