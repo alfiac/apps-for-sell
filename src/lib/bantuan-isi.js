@@ -62,10 +62,26 @@ export const BANTUAN = {
       'Salah mencatat belanja? Di <b>Riwayat pembelian</b>, tekan <b>Edit</b> dan tulis alasannya.',
       '<b>Lihat revisi</b> menunjukkan apa saja yang pernah diubah.',
       'Nota salah total (dobel, nota uji)? Tekan <b>Batalkan</b> di riwayat. Stok dikembalikan dan nota ditandai dibatalkan.',
+      'Salah memilih lunas atau tempo saat menyimpan? Tekan <b>Pembayaran</b> di riwayat untuk mengubahnya.',
     ],
     tips: [
       'Penjualan belum dicatat di aplikasi ini, jadi angka stok adalah jumlah barang yang masuk.',
       '<b>Menunggu dikirim</b> berisi catatan yang belum sampai ke server.',
+    ],
+  },
+  utang: {
+    judul: 'Utang supplier',
+    intro: 'Daftar nota yang dibayar tempo (belum lunas) dan berapa utang ke setiap supplier.',
+    langkah: [
+      'Saat menyimpan nota, pilih <b>Tempo (utang)</b> di bagian Pembayaran lalu isi tanggal jatuh tempo (bisa pakai tombol 7, 14, atau 30 hari).',
+      'Di halaman ini terlihat total utang, utang yang sudah <b>lewat jatuh tempo</b>, dan utang per supplier. Ketuk nama supplier untuk melihat notanya saja.',
+      'Sudah dibayar? Tekan <b>Tandai lunas</b>. Boleh tulis catatan, mis. transfer BCA.',
+      'Supplier memberi waktu lebih lama? Tekan <b>Ubah jatuh tempo</b>.',
+    ],
+    tips: [
+      'Bisa dipakai tanpa internet. Perubahan dikirim saat online.',
+      'Nota yang jatuh tempo 3 hari lagi atau kurang ditandai kuning, yang lewat ditandai merah. Beranda juga mengingatkan.',
+      'Semua perubahan status pembayaran tercatat di Master data, tabel <b>Pembayaran nota</b>.',
     ],
   },
   laporan: {

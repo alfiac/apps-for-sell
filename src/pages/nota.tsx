@@ -10,7 +10,7 @@ import { Field, Input } from '@/components/ui/input';
 import { Chip, Seg } from '@/components/ui/seg';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { GambarFoto } from '@/components/foto-nota';
-import { bestMatch, cariSelisih, cekHarga, normKey, parseAngka, peringatanNota, summarizeRows, validateRow } from '@/legacy/core.js';
+import { bestMatch, cariSelisih, cekHarga, normKey, parseAngka, peringatanNota, summarizeRows, tambahHari, validateRow } from '@/legacy/core.js';
 import { bacaBatasNaik } from '@/lib/tampilan';
 import { useNota, type Row } from '@/lib/nota';
 import { produkAktif, useKulak, type InputNota, type Item, type Toko } from '@/lib/store';
@@ -116,7 +116,10 @@ export default function Nota() {
     setMsg('');
     if (s.errors > 0 || kosong) return;
     const items = editor!.rows.map(rowToItem);
-    const input: InputNota = { tanggal: editor!.tanggal || hariIni(), supplier: editor!.supplier, tokoSimpan: tokoPakai, items };
+    const tempo = !isEdit && editor!.bayar === 'tempo';
+    const input: InputNota = { tanggal: editor!.tanggal || hariIni(), supplier: editor!.supplier, tokoSimpan: tokoPakai, items, bayar: tempo ? 'tempo' : 'lunas', jatuhTempo: tempo ? editor!.jatuhTempo || null : null };
+    if (tempo && !input.jatuhTempo) { setMsg('Isi tanggal jatuh tempo untuk nota tempo.'); return; }
+    if (tempo && input.jatuhTempo! < input.tanggal) { setMsg('Jatuh tempo tidak boleh sebelum tanggal nota.'); return; }
     const jalankan = () => {
       try {
         if (!isEdit) {
@@ -165,6 +168,22 @@ export default function Nota() {
           <Field label="Tanggal nota"><Input type="date" value={editor.tanggal} onChange={(e) => setEditor({ tanggal: e.target.value })} /></Field>
           <Field label={tk.aktif.length > 1 ? 'Simpan ke (toko utama nota)' : 'Simpan ke'}><Seg<Toko> label="Toko simpan" value={tokoPakai} onChange={(toko) => setEditor({ toko })} options={tokoOpsi} /></Field>
           <Field label="Total di nota (boleh kosong)"><Input inputMode="numeric" value={editor.totalNota} onChange={(e) => setEditor({ totalNota: e.target.value })} /></Field>
+          {!isEdit ? (
+            <Field label="Pembayaran" hint={editor.bayar === 'tempo' ? 'Masuk daftar Utang supplier sampai ditandai lunas.' : undefined}>
+              <Seg<'lunas' | 'tempo'> label="Status pembayaran" value={editor.bayar ?? 'lunas'} options={[{ value: 'lunas', label: 'Lunas' }, { value: 'tempo', label: 'Tempo (utang)' }]}
+                onChange={(bayar) => setEditor({ bayar, jatuhTempo: editor.jatuhTempo || tambahHari(editor.tanggal || hariIni(), 14) })} />
+            </Field>
+          ) : null}
+          {!isEdit && editor.bayar === 'tempo' ? (
+            <Field label="Jatuh tempo">
+              <Input type="date" value={editor.jatuhTempo ?? ''} min={editor.tanggal || undefined} onChange={(e) => setEditor({ jatuhTempo: e.target.value })} />
+              <span className="flex flex-wrap gap-1 text-xs">
+                {[7, 14, 30].map((n) => (
+                  <button key={n} type="button" className={tombolSaran} onClick={() => setEditor({ jatuhTempo: tambahHari(editor.tanggal || hariIni(), n) })}>{n} hari</button>
+                ))}
+              </span>
+            </Field>
+          ) : null}
         </div>
         <datalist id="supplier-list">{db.supplier.map((x) => <option key={x} value={x} />)}</datalist>
         <datalist id="produk-list">{produkList.map((p) => <option key={p.id} value={p.nama} />)}</datalist>

@@ -18,8 +18,8 @@ sup AS (
   RETURNING id
 ),
 p AS (
-  INSERT INTO pembelian (client_id, tanggal, supplier, toko_kode, total, foto_url, raw_text, total_nota, ocr, ocr_gt, supplier_id, foto_urls)
-  VALUES ($1, $2::date, $3, $4, $5, $6, $7, $9, $10::jsonb, $11::jsonb, (SELECT id FROM sup), $13::jsonb)
+  INSERT INTO pembelian (client_id, tanggal, supplier, toko_kode, total, foto_url, raw_text, total_nota, ocr, ocr_gt, supplier_id, foto_urls, bayar, jatuh_tempo)
+  VALUES ($1, $2::date, $3, $4, $5, $6, $7, $9, $10::jsonb, $11::jsonb, (SELECT id FROM sup), $13::jsonb, $14, $15::date)
   ON CONFLICT (client_id) DO NOTHING
   RETURNING id
 ),
@@ -80,6 +80,7 @@ export async function savePembelian(q, v) {
     v.clientId, v.tanggal, v.supplier, v.tokoSimpan, v.total, v.fotoUrl, v.rawText, JSON.stringify(items), v.totalNota ?? null,
     v.ocr ? JSON.stringify(v.ocr) : null, v.ocrGt ? JSON.stringify(v.ocrGt) : null, v.supplierKey ?? '',
     v.fotoUrls?.length ? JSON.stringify(v.fotoUrls) : null,
+    v.bayar ?? 'lunas', v.bayar === 'tempo' ? v.jatuhTempo : null,
   ]);
   const r = rows[0];
   if (r.pembelian_id == null) {
@@ -275,14 +276,15 @@ export async function getState(q, { limit = 200 } = {}) {
   `);
   const pembelian = await q(`
     SELECT b.id, b.client_id, to_char(b.tanggal, 'YYYY-MM-DD') AS tanggal, b.supplier, b.toko_kode, b.total,
-           b.total_nota, b.foto_url, b.foto_urls,
+           b.total_nota, b.foto_url, b.foto_urls, b.bayar, to_char(b.jatuh_tempo, 'YYYY-MM-DD') AS jatuh_tempo,
+           to_char(b.lunas_pada AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS lunas_pada,
            (SELECT count(*) FROM pembelian_revisi r WHERE r.pembelian_id = b.id) AS jumlah_revisi,
            COALESCE(json_agg(json_build_object(
              'produk_id', i.produk_id, 'nama', i.nama, 'teks_nota', i.teks_nota, 'qty', i.qty, 'harga', i.harga, 'alokasi', i.alokasi
            ) ORDER BY i.id) FILTER (WHERE i.id IS NOT NULL), '[]') AS items
     FROM (SELECT * FROM pembelian WHERE dibatalkan_pada IS NULL ORDER BY tanggal DESC, id DESC LIMIT $1) b
     LEFT JOIN pembelian_item i ON i.pembelian_id = b.id
-    GROUP BY b.id, b.client_id, b.tanggal, b.supplier, b.toko_kode, b.total, b.total_nota, b.foto_url, b.foto_urls
+    GROUP BY b.id, b.client_id, b.tanggal, b.supplier, b.toko_kode, b.total, b.total_nota, b.foto_url, b.foto_urls, b.bayar, b.jatuh_tempo, b.lunas_pada
     ORDER BY b.tanggal DESC, b.id DESC
   `, [limit]);
   const opname = await q(`
@@ -298,7 +300,14 @@ export async function getState(q, { limit = 200 } = {}) {
   `);
   const supplier = await q('SELECT nama FROM supplier ORDER BY nama LIMIT 1000');
   const toko = await q('SELECT kode, nama, aktif, urutan FROM toko ORDER BY urutan, kode');
-  return { produk, pembelian, opname, alias, supplier: supplier.map((s) => s.nama), toko };
+  // semua nota tempo yang belum lunas, termasuk yang di luar batas riwayat pembelian di atas
+  const utang = await q(`
+    SELECT id, client_id, to_char(tanggal, 'YYYY-MM-DD') AS tanggal, supplier, toko_kode, total,
+           to_char(jatuh_tempo, 'YYYY-MM-DD') AS jatuh_tempo
+    FROM pembelian WHERE bayar = 'tempo' AND dibatalkan_pada IS NULL
+    ORDER BY jatuh_tempo, id LIMIT 2000
+  `);
+  return { produk, pembelian, opname, alias, supplier: supplier.map((s) => s.nama), toko, utang };
 }
 
 // Riwayat edit satu pembelian, terbaru dulu.
@@ -492,4 +501,35 @@ export async function getKartuStok(q, { key, limit = 2000 }) {
     LIMIT $2
   `, [prod.id, limit]);
   return { produk: { id: Number(prod.id), nama: prod.nama }, mutasi: rows, terpotong: rows.length >= limit };
+}
+
+// ---------- Status pembayaran nota ----------
+// Satu statement: catat perubahan (client_id unik) lalu ubah status di pembelian.
+// lunas: lunas_pada = sekarang (jatuh tempo lama tetap sebagai jejak). tempo: jatuh tempo baru, lunas_pada dikosongkan.
+// Nota yang sudah dibatalkan tidak bisa diubah.
+const BAYAR_SQL = `
+WITH cur AS (
+  SELECT id FROM pembelian WHERE id = $1 AND dibatalkan_pada IS NULL
+),
+ins AS (
+  INSERT INTO pembelian_bayar (client_id, pembelian_id, bayar, jatuh_tempo, catatan)
+  SELECT $2, cur.id, $3::text, $4::date, $5 FROM cur
+  ON CONFLICT (client_id) DO NOTHING
+  RETURNING pembelian_id
+),
+upd AS (
+  UPDATE pembelian SET bayar = $3::text,
+    jatuh_tempo = CASE WHEN $3::text = 'tempo' THEN $4::date ELSE jatuh_tempo END,
+    lunas_pada = CASE WHEN $3::text = 'lunas' THEN now() ELSE NULL END
+  WHERE id IN (SELECT pembelian_id FROM ins)
+  RETURNING id
+)
+SELECT (SELECT count(*) FROM cur) AS aktif, (SELECT count(*) FROM upd) AS diubah
+`;
+
+export async function simpanBayar(q, v) {
+  const r = (await q(BAYAR_SQL, [v.pembelianId, v.clientId, v.bayar, v.bayar === 'tempo' ? v.jatuhTempo : null, v.catatan ?? '']))[0];
+  if (Number(r.aktif) === 0) return { notFound: true };
+  // client_id sudah pernah diproses (kirim ulang): anggap selesai
+  return { id: v.pembelianId, bayar: v.bayar, duplikat: Number(r.diubah) === 0 };
 }

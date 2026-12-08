@@ -16,6 +16,7 @@ const Pindah = lazy(() => import('@/pages/pindah'));
 const Opname = lazy(() => import('@/pages/opname'));
 const Bantuan = lazy(() => import('@/pages/bantuan'));
 const Pengaturan = lazy(() => import('@/pages/pengaturan'));
+const Utang = lazy(() => import('@/pages/utang'));
 
 function Layout() {
   const runSync = useKulak((s) => s.runSync);
@@ -49,6 +50,7 @@ export const router = createBrowserRouter([
       { path: '/pindah', element: <Pindah /> },
       { path: '/opname', element: <Opname /> },
       { path: '/laporan', element: <Laporan /> },
+      { path: '/utang', element: <Utang /> },
       { path: '/master', element: <Master /> },
       { path: '/bantuan', element: <Bantuan /> },
       { path: '/pengaturan', element: <Pengaturan /> },

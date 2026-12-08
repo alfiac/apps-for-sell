@@ -68,7 +68,9 @@ export const TABLES = {
              COALESCE(b.foto_urls, CASE WHEN b.foto_url IS NULL THEN NULL ELSE jsonb_build_array(b.foto_url) END) AS foto_urls,
              to_char(b.dibuat_pada AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS dibuat,
              CASE WHEN b.dibatalkan_pada IS NULL THEN 'aktif' ELSE 'dibatalkan' END AS status,
-             (SELECT alasan FROM pembelian_batal x WHERE x.pembelian_id = b.id) AS alasan_batal
+             (SELECT alasan FROM pembelian_batal x WHERE x.pembelian_id = b.id) AS alasan_batal,
+             b.bayar, to_char(b.jatuh_tempo, 'YYYY-MM-DD') AS jatuh_tempo,
+             to_char(b.lunas_pada AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS lunas_pada
            FROM pembelian b`,
     cari: ['supplier', 'tanggal', 'status'],
     urut: 'id DESC',
@@ -97,6 +99,15 @@ export const TABLES = {
              to_char(r.dibuat_pada AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS waktu
            FROM pembelian_revisi r`,
     cari: ['alasan'],
+    urut: 'id DESC',
+  },
+  pembelian_bayar: {
+    label: 'Pembayaran nota',
+    from: `SELECT x.id, to_char(x.dibuat_pada AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS waktu,
+             x.pembelian_id, to_char(b.tanggal, 'YYYY-MM-DD') AS tanggal_nota, b.supplier, b.total,
+             x.bayar, to_char(x.jatuh_tempo, 'YYYY-MM-DD') AS jatuh_tempo, x.catatan
+           FROM pembelian_bayar x JOIN pembelian b ON b.id = x.pembelian_id`,
+    cari: ['supplier', 'bayar', 'catatan'],
     urut: 'id DESC',
   },
   stok_opname: {
@@ -258,7 +269,7 @@ export async function ubahToko(q, tx, kode, { nama, aktif } = {}) {
 // Tabel toko dan versi skema tetap; nomor id mulai lagi dari 1.
 export async function kosongkanData(tx) {
   await tx([
-    [`TRUNCATE pembelian_item, pembelian_revisi, pembelian_batal, pembelian, stok_mutasi, stok_opname, stok_pindah, stok_keluar, stok,
+    [`TRUNCATE pembelian_item, pembelian_revisi, pembelian_batal, pembelian_bayar, pembelian, stok_mutasi, stok_opname, stok_pindah, stok_keluar, stok,
               alias_produk, produk, supplier, master_log RESTART IDENTITY CASCADE`, []],
     ["INSERT INTO master_log (aksi, detail) VALUES ('kosongkan_data', '{}'::jsonb)", []],
   ]);

@@ -30,6 +30,10 @@ Detail lengkap dan peta folder: `MIGRASI.md`. Checklist fitur: `ROADMAP.md`.
 
 Toko tidak lagi hanya A dan B: tabel `toko` (kode tetap, nama bisa diubah, `aktif`) dikelola di Master data. Daftar toko ikut `state.toko` ke `db.toko` di HP; pakai `useToko()` (`src/lib/toko.ts`) untuk nama dan pilihan toko, jangan menulis "Toko A"/"Toko B" langsung. Stok dan batas per toko berbentuk `{ [kode]: angka }`. `pembelian_item.alokasi` (jsonb, kode→qty; null = semua ke toko utama nota) dipakai SAVE/EDIT/BATAL dan laporan per toko; helpernya `rapikanAlokasi`/`bagiToko` di `core.js`. Server menolak toko yang tidak ada atau diarsipkan (`cekToko` di handlers).
 
+## Status pembayaran dan utang
+
+`pembelian.bayar` ('lunas' | 'tempo') adalah status sekarang; `jatuh_tempo` diisi untuk nota tempo, `lunas_pada` saat ditandai lunas (jatuh tempo lama tetap sebagai jejak). Setiap perubahan lewat `POST pembelian/bayar` tercatat di `pembelian_bayar` (client_id unik). `GET state` mengirim `utang` (semua nota tempo belum lunas, tidak dibatasi 200 riwayat); di HP pakai `daftarUtang(db, hariLokal())` dari `core.js`, jangan menjumlah `db.pembelian` sendiri. Tanggal jatuh tempo dibandingkan dengan `hariLokal()` (`src/lib/utils.ts`), bukan `hariIni()` (UTC).
+
 ## Cara menambah fitur (urutan)
 
 1. **Validasi** payload di `src/legacy/core.js` (pola `validateXxxPayload`), plus tipenya di `core.d.ts`.
@@ -79,12 +83,11 @@ Ide lanjutan untuk nota dan harga (belum dikerjakan):
 
 1. **Uji preview Vercel cabang React**, lalu merge ke `main` (langkah ada di `MIGRASI.md`). Cek juga di HP sungguhan: kamera, pasang PWA, offline lalu online.
 2. **Tutup PR #1** (`feat/nextjs-sqlite`) dengan catatan "diganti oleh feat/framework-react".
-3. Barang keluar / penjualan (stok berkurang karena terjual).
-4. Status pembayaran nota (lunas / tempo) dan utang per supplier.
-5. Retur ke supplier.
-6. Satuan dan isi per kemasan (1 dus = 40 bks).
-7. Biaya tambahan per nota (ongkir, diskon) dibagi ke barang.
-8. Login per orang dan jejak siapa mengubah apa.
+3. Barang keluar / penjualan (stok berkurang karena terjual). Catatan: perlu jenis baru di `stok_mutasi_jenis_check` (DROP/ADD CONSTRAINT), jadi tidak dikerjakan oleh run otomatis yang hanya boleh ADD COLUMN / CREATE TABLE.
+4. Retur ke supplier (perlu jenis mutasi baru juga, lihat poin 3).
+5. Satuan dan isi per kemasan (1 dus = 40 bks).
+6. Biaya tambahan per nota (ongkir, diskon) dibagi ke barang.
+7. Login per orang dan jejak siapa mengubah apa.
 
 ## Cara kerja dengan pemilik repo
 

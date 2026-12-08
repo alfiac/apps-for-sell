@@ -25,13 +25,14 @@ api/index.js                      SATU fungsi Vercel untuk semua /api/*
 src/
   main.tsx, App.tsx               entry, daftar halaman, layout (menu mengambang, bantuan, toast)
   pages/                          beranda, catat (foto+OCR), nota (tabel), stok, pindah, opname,
-                                  laporan, master, bantuan, pengaturan
+                                  laporan, utang (utang supplier), master, bantuan, pengaturan
   components/
     app-shell.tsx                 PageLayout: banner simulasi, judul, tombol ?, status sinkron
     fab-menu.tsx                  satu menu mengambang (bisa digeser) + tema
     form-dialog.tsx               satu dialog formulir (batas, pindah, opname, login, gabung)
     confirm-dialog.tsx            satu dialog konfirmasi (alasan / ketik "HAPUS SEMUA")
     stok-dialogs.tsx              dialog pindah, sesuaikan, detail produk (dipakai beberapa halaman)
+    bayar-dialog.tsx              dialog status pembayaran nota (tandai lunas, jadikan tempo, ubah jatuh tempo)
     ui/ card, button, input, dialog, data-table, seg (pilihan + chip)
   lib/
     store.ts                      data di HP + antrean + semua aksi (simpan, edit, batal, ...)
@@ -54,7 +55,7 @@ public/                           icons, contoh nota (samples), manifest
 | system | `GET /api/system/health` |
 | master | `POST /api/master/login` · `GET /api/master/<tabel>` · `POST /api/master/aksi` |
 | scanner | `POST /api/scanner/foto` · `GET /api/scanner/foto/lihat` · `POST /api/scanner/foto/susulan` |
-| operasional | `GET /api/operasional/state` · `POST pembelian`, `pembelian/edit`, `pembelian/batal`, `opname`, `pindah`, `batas` · `GET pembelian/revisi` |
+| operasional | `GET /api/operasional/state` (berisi `utang`: semua nota tempo belum lunas) · `POST pembelian`, `pembelian/edit`, `pembelian/batal`, `pembelian/bayar`, `opname`, `pindah`, `keluar`, `batas` · `GET pembelian/revisi`, `kartu-stok` |
 | laporan | `GET /api/laporan/pengeluaran?dari=&sampai=` |
 
 Path lama (`/api/state`, `/api/pembelian`, ...) tetap jalan, supaya antrean offline di HP dari versi lama terkirim setelah beralih. Antrean memakai kunci localStorage yang sama (`kulak-db-v1`, `kulak-token`, `kulak-mode`, dan seterusnya), jadi data di HP ikut pindah.
@@ -77,7 +78,9 @@ Semua fitur yang ada di `main` sudah dipindah: foto, galeri, multi-foto, OCR per
 
 Ditambah di cabang ini (belum ada di `main`): nota dua baris lebih tahan salah baca OCR (baris kosong, titik dan tanda kutip nyasar, qty tanpa x) dan peringatan harga beli naik (batas 5% / 10% / 20% / mati di Pengaturan, tampil di tabel nota dan saat simpan), serta barang rusak / hilang (tombol di detail produk, tabel `stok_keluar`, jenis mutasi `keluar`), dan kartu stok per produk (`GET /api/operasional/kartu-stok`, tombol di detail produk), serta pembacaan nota dan harga yang lebih teliti: angka salah baca dirapikan, diskon per barang, saran qty, cek harga per baris (terakhir, termurah, naik/turun, curiga salah baca), dan pelacak selisih total nota (`cekHarga`, `cariSelisih`, `parseDiskon` di `core.js`, tes di `tests/nota-harga.test.js`). Ditambah perapian foto redup sebelum OCR (`src/lib/pra-ocr.js`), format nota tambahan, dan 16 variasi nota sebagai tes (`tests/nota-variasi.test.js`, hasil uji di `docs/UJI-NOTA.md`). Semua jalan di HP tanpa endpoint baru.
 
-Fitur baru di ROADMAP (retur, utang, biaya tambahan, barang keluar, kartu stok, dan seterusnya) belum dikerjakan.
+Ditambah status pembayaran nota (lunas / tempo + jatuh tempo) dan halaman Utang supplier (`/utang`): endpoint `POST /api/operasional/pembelian/bayar` (path lama `/api/pembelian-bayar`, jenis antrean `bayar`), kolom `pembelian.bayar`, `jatuh_tempo`, `lunas_pada`, dan tabel jejak `pembelian_bayar` (skema v0.14, hanya ADD COLUMN / CREATE TABLE). Antrean pembelian dari versi lama tanpa field `bayar` dianggap lunas.
+
+Fitur baru di ROADMAP yang belum: retur, biaya tambahan, barang keluar / penjualan, satuan per kemasan, dan seterusnya.
 
 ## Cara menjalankan
 

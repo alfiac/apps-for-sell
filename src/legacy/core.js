@@ -399,9 +399,12 @@ export function summarizeRows(rows, totalNotaStr) {
 // ---------- Sinkron ke server ----------
 
 // Payload POST /api/pembelian. Dibuat di perangkat saat pembelian disimpan.
-export function buildPayload({ clientId, tanggal, supplier, tokoSimpan, items, rawText, fotoId, fotoIds, totalNota, ocr, ocrGt }) {
+export function buildPayload({ clientId, tanggal, supplier, tokoSimpan, items, rawText, fotoId, fotoIds, totalNota, ocr, ocrGt, bayar, jatuhTempo }) {
+  const tempo = bayar === 'tempo';
   return {
     type: 'pembelian',
+    bayar: tempo ? 'tempo' : 'lunas',
+    jatuhTempo: tempo ? jatuhTempo ?? null : null,
     ocr: ocr ?? null,
     ocrGt: ocrGt ?? null,
     clientId,
@@ -494,6 +497,11 @@ export function validatePayload(body) {
   if (ocrErr) return fail(ocrErr);
   v.value.ocr = body.ocr ?? null;
   v.value.ocrGt = body.ocrGt ?? null;
+  // status pembayaran: antrean dari versi lama tidak mengirim bayar, dianggap lunas
+  const b = cekBayar(body.bayar ?? 'lunas', body.jatuhTempo, v.value.tanggal);
+  if (!b.ok) return b;
+  v.value.bayar = b.value.bayar;
+  v.value.jatuhTempo = b.value.jatuhTempo;
   return v;
 }
 
@@ -556,6 +564,9 @@ export function fromServerState(state) {
       fotoUrls: Array.isArray(r.foto_urls) && r.foto_urls.length ? r.foto_urls : r.foto_url ? [r.foto_url] : [],
       fotoUrl: (Array.isArray(r.foto_urls) && r.foto_urls[0]) || r.foto_url || null,
       revisi: Number(r.jumlah_revisi ?? 0),
+      bayar: r.bayar === 'tempo' ? 'tempo' : 'lunas',
+      jatuhTempo: r.jatuh_tempo ? String(r.jatuh_tempo).slice(0, 10) : null,
+      lunasPada: r.lunas_pada ?? null,
       items: (r.items ?? []).map((it) => ({
         produkId: Number(it.produk_id), nama: it.nama, teks: it.teks_nota ?? it.nama, qty: Number(it.qty), harga: Number(it.harga),
         alokasi: it.alokasi && typeof it.alokasi === 'object' ? Object.fromEntries(Object.entries(it.alokasi).map(([k, v]) => [k, Number(v)])) : null,
@@ -568,6 +579,15 @@ export function fromServerState(state) {
     nama: o.nama, tokoKode: o.toko_kode, sebelum: Number(o.qty_sebelum), sesudah: Number(o.qty_sesudah),
     alasan: o.alasan, waktu: o.dibuat_pada,
   }));
+  // semua nota tempo yang belum lunas (juga yang lebih lama dari daftar pembelian di atas)
+  db.utang = (state.utang ?? []).map((u) => {
+    const id = Number(u.id);
+    maxId = Math.max(maxId, id);
+    return {
+      id, clientId: u.client_id ?? null, tanggal: String(u.tanggal).slice(0, 10), supplier: u.supplier ?? '', tokoSimpan: u.toko_kode,
+      total: Number(u.total), jatuhTempo: u.jatuh_tempo ? String(u.jatuh_tempo).slice(0, 10) : null,
+    };
+  });
   db.supplier = state.supplier ?? [];
   db.alias = Object.fromEntries((state.alias ?? []).map((a) => [a.alias_key, a.nama]));
   db.nextId = maxId + 1;
@@ -1239,4 +1259,97 @@ export function applyBatal(db, rec) {
     for (const [k, n] of Object.entries(bagiToko(it, rec.tokoSimpan))) db.stok[it.produkId][k] = (db.stok[it.produkId][k] ?? 0) - Number(n);
   }
   db.pembelian = db.pembelian.filter((p) => p !== rec);
+}
+
+// ---------- Status pembayaran nota (lunas / tempo) dan utang supplier ----------
+export const STATUS_BAYAR = ['lunas', 'tempo'];
+
+const tanggalValid = (t) => typeof t === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
+  && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
+
+// Tanggal YYYY-MM-DD ditambah n hari (UTC, tanpa geser zona waktu).
+export function tambahHari(tanggal, n) {
+  const d = new Date(`${tanggal}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+// Selisih hari b - a (YYYY-MM-DD).
+export function selisihHari(a, b) {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+}
+
+// Cek status bayar + jatuh tempo. tanggalNota (opsional): jatuh tempo tidak boleh sebelum tanggal nota.
+function cekBayar(bayar, jatuhTempo, tanggalNota = null) {
+  if (!STATUS_BAYAR.includes(bayar)) return fail('Status pembayaran harus lunas atau tempo.');
+  if (bayar === 'lunas') return { ok: true, value: { bayar, jatuhTempo: null } };
+  if (!tanggalValid(jatuhTempo)) return fail('Isi tanggal jatuh tempo (YYYY-MM-DD) untuk nota tempo.');
+  if (tanggalNota && jatuhTempo < tanggalNota) return fail('Jatuh tempo tidak boleh sebelum tanggal nota.');
+  return { ok: true, value: { bayar, jatuhTempo } };
+}
+
+// Payload POST /api/pembelian-bayar: tandai lunas, jadikan tempo, atau ubah jatuh tempo.
+export function buildBayarPayload({ clientId, pembelianId, bayar, jatuhTempo, catatan }) {
+  return { type: 'bayar', clientId, pembelianId, bayar, jatuhTempo: bayar === 'tempo' ? jatuhTempo ?? null : null, catatan: String(catatan ?? '').trim() };
+}
+
+export function validateBayarPayload(body) {
+  if (!body || typeof body !== 'object') return fail('Body harus JSON.');
+  const { clientId } = body;
+  if (typeof clientId !== 'string' || clientId.length < 8 || clientId.length > 100) return fail('clientId tidak valid.');
+  const id = Number(body.pembelianId);
+  if (!Number.isInteger(id) || id <= 0) return fail('pembelianId tidak valid.');
+  const b = cekBayar(body.bayar, body.jatuhTempo);
+  if (!b.ok) return b;
+  return { ok: true, value: { clientId, pembelianId: id, ...b.value, catatan: String(body.catatan ?? '').trim().slice(0, 500) } };
+}
+
+// Di HP: ubah status pembayaran pembelian (di riwayat dan/atau daftar utang dari server).
+export function applyBayar(db, pembelianId, { bayar, jatuhTempo }, waktu = new Date().toISOString()) {
+  const rec = (db.pembelian ?? []).find((p) => p.id === pembelianId);
+  if (rec) {
+    rec.bayar = bayar;
+    if (bayar === 'tempo') { rec.jatuhTempo = jatuhTempo; rec.lunasPada = null; } else rec.lunasPada = waktu;
+  }
+  db.utang = (db.utang ?? []).flatMap((u) => (u.id !== pembelianId ? [u] : bayar === 'tempo' ? [{ ...u, jatuhTempo }] : []));
+  return rec ?? null;
+}
+
+// Daftar utang: nota tempo yang belum lunas, digabung dari riwayat di HP (paling baru, termasuk yang belum
+// terkirim) dan daftar utang dari server (nota lama di luar 200 riwayat terakhir).
+// status per nota: 'telat' (lewat jatuh tempo), 'segera' (jatuh tempo <= segeraHari lagi), 'nanti'.
+export function daftarUtang(db, hariIni, segeraHari = 3) {
+  const map = new Map();
+  for (const u of db.utang ?? []) map.set(u.id, { ...u, lokal: false });
+  for (const p of db.pembelian ?? []) {
+    if (p.bayar === 'tempo') {
+      map.set(p.id, { id: p.id, clientId: p.clientId ?? null, tanggal: p.tanggal, supplier: p.supplier ?? '', tokoSimpan: p.tokoSimpan, total: Number(p.total) || 0, jatuhTempo: p.jatuhTempo ?? null, lokal: Boolean(p.lokal) });
+    } else map.delete(p.id);
+  }
+  const nota = [...map.values()].map((u) => {
+    const sisaHari = u.jatuhTempo ? selisihHari(hariIni, u.jatuhTempo) : null;
+    const status = sisaHari == null ? 'nanti' : sisaHari < 0 ? 'telat' : sisaHari <= segeraHari ? 'segera' : 'nanti';
+    return { ...u, sisaHari, status };
+  }).sort((a, b) => (a.jatuhTempo ?? '9999').localeCompare(b.jatuhTempo ?? '9999') || a.id - b.id);
+
+  const per = new Map();
+  for (const n of nota) {
+    const nama = String(n.supplier ?? '').trim();
+    const k = normKey(nama) || '-';
+    const s = per.get(k) ?? { supplier: nama || '(tanpa nama)', total: 0, jumlah: 0, telat: 0, totalTelat: 0, terdekat: null };
+    s.total += n.total;
+    s.jumlah++;
+    if (n.status === 'telat') { s.telat++; s.totalTelat += n.total; }
+    if (n.jatuhTempo && (!s.terdekat || n.jatuhTempo < s.terdekat)) s.terdekat = n.jatuhTempo;
+    per.set(k, s);
+  }
+  const perSupplier = [...per.values()].sort((a, b) => b.total - a.total || a.supplier.localeCompare(b.supplier));
+  const jumlah = (st) => nota.filter((n) => n.status === st);
+  return {
+    nota,
+    perSupplier,
+    total: nota.reduce((s, n) => s + n.total, 0),
+    telat: { jumlah: jumlah('telat').length, total: jumlah('telat').reduce((s, n) => s + n.total, 0) },
+    segera: { jumlah: jumlah('segera').length, total: jumlah('segera').reduce((s, n) => s + n.total, 0) },
+  };
 }

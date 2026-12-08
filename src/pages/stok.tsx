@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Chip, Seg } from '@/components/ui/seg';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { BayarDialog, type TargetBayar } from '@/components/bayar-dialog';
 import { DetailProdukDialog, KartuStokDialog, KeluarDialog, OpnameDialog, PindahDialog } from '@/components/stok-dialogs';
 import { RevisiPanel } from '@/components/revisi';
 import { TombolFoto } from '@/components/foto-nota';
@@ -17,7 +18,7 @@ import { fotoDari, stokDari, useKulak, type Outbox, type Pembelian } from '@/lib
 import { angka, cn, rupiah } from '@/lib/utils';
 import { useToko } from '@/lib/toko';
 
-const LABEL: Record<string, string> = { pembelian: 'Pembelian', edit: 'Edit pembelian', opname: 'Penyesuaian stok', foto: 'Foto susulan', pindah: 'Pindah stok', batas: 'Batas minimum', batal: 'Pembatalan', keluar: 'Rusak / hilang' };
+const LABEL: Record<string, string> = { pembelian: 'Pembelian', edit: 'Edit pembelian', opname: 'Penyesuaian stok', foto: 'Foto susulan', pindah: 'Pindah stok', batas: 'Batas minimum', batal: 'Pembatalan', keluar: 'Rusak / hilang', bayar: 'Pembayaran' };
 function infoAntrean(o: Outbox, nama: (k: string) => string) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const x = o as Record<string, any>;
@@ -25,6 +26,7 @@ function infoAntrean(o: Outbox, nama: (k: string) => string) {
     case 'foto': return 'Foto nota menunggu penyimpanan foto diatur di Vercel';
     case 'opname': return `${x.nama} · ${nama(x.tokoKode)} → ${angka(x.qtyBaru)}`;
     case 'batal': return `Pembelian #${x.pembelianId} · ${x.alasan}`;
+    case 'bayar': return `Pembelian #${x.pembelianId} · ${x.bayar === 'lunas' ? 'lunas' : `tempo s/d ${x.jatuhTempo}`}${x.catatan ? ` · ${x.catatan}` : ''}`;
     case 'batas': return `${x.nama} · ${Object.entries((x.min as Record<string, number | null>) ?? { A: x.minA, B: x.minB }).map(([k, v]) => `${k} ${v ?? '-'}`).join(' · ')}`;
     case 'keluar': return `${x.nama} · ${angka(x.qty)} ${x.sebab} di ${nama(x.tokoKode)}`;
     case 'pindah': return `${x.nama} · ${angka(x.qty)} dari ${nama(x.dari)} ke ${nama(x.ke)}`;
@@ -53,6 +55,7 @@ export default function Stok() {
   const [opname, setOpname] = useState<number | null>(null);
   const [batal, setBatal] = useState<Pembelian | null>(null);
   const [revisi, setRevisi] = useState<number | null>(null);
+  const [bayar, setBayar] = useState<TargetBayar | null>(null);
 
   useEffect(() => { if (hash === '#kulak') document.getElementById('kulak')?.scrollIntoView({ behavior: 'smooth' }); }, [hash]);
 
@@ -143,9 +146,11 @@ export default function Stok() {
                   <b>{r.tanggal}</b> · {r.supplier || '-'} → {tk.nama(r.tokoSimpan)} · {r.items.length} item · {rupiah(r.total)}
                   {r.clientId && pending.has(r.clientId) ? <Chip tone="new">belum terkirim</Chip> : null}
                   {r.totalNota != null && Math.abs(r.totalNota - r.total) >= 1 ? <Chip tone="bad">selisih nota {rupiah(Math.abs(r.totalNota - r.total))}</Chip> : null}
+                  {r.bayar === 'tempo' ? <Chip tone="warn">tempo s/d {r.jatuhTempo ?? '-'}</Chip> : r.lunasPada ? <Chip tone="ok">lunas {r.lunasPada.slice(0, 10)}</Chip> : null}
                 </div>
                 <div className="flex flex-wrap gap-1">
                   <Button size="sm" variant="outline" onClick={() => { bukaEdit(r); nav('/nota'); }}>Edit</Button>
+                  <Button size="sm" variant="outline" onClick={() => setBayar(r)}>Pembayaran</Button>
                   <Button size="sm" variant="outline" className="text-[var(--danger)]" onClick={() => setBatal(r)}>Batalkan</Button>
                   {r.revisi && !r.lokal ? <Button size="sm" variant="outline" onClick={() => setRevisi(revisi === r.id ? null : r.id)}>Lihat revisi ({r.revisi})</Button> : null}
                   {foto.map((u, i) => <TombolFoto key={u} url={u} label={foto.length === 1 ? 'Lihat foto nota' : `Foto ${i + 1}`} />)}
@@ -170,6 +175,7 @@ export default function Stok() {
       <KeluarDialog produkId={keluar} tutup={() => setKeluar(null)} />
       <KartuStokDialog produkId={kartu} tutup={() => setKartu(null)} />
       <OpnameDialog produkId={opname} tutup={() => setOpname(null)} />
+      <BayarDialog target={bayar} tutup={() => setBayar(null)} />
       <ConfirmDialog
         open={Boolean(batal)}
         onOpenChange={(v) => !v && setBatal(null)}
