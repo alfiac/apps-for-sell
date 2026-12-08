@@ -83,3 +83,18 @@ export type DaftarUtang = {
   telat: { jumlah: number; total: number }; segera: { jumlah: number; total: number };
 };
 export declare function daftarUtang(db: any, hariIni: string, segeraHari?: number): DaftarUtang;
+export type SatuanProduk = { satuan?: string | null; kemasan?: string | null; isi?: number | null };
+export declare function rapikanSatuan(s: unknown): string | null;
+export declare function buildSatuanPayload(args: { clientId: string; nama: string; satuan?: string | null; kemasan?: string | null; isi?: number | string | null }): {
+  type: 'satuan'; clientId: string; nama: string; satuan: string | null; kemasan: string | null; isi: number | null;
+};
+export declare function validateSatuanPayload(body: unknown):
+  | { ok: true; value: { clientId: string; nama: string; key: string; satuan: string | null; kemasan: string | null; isi: number | null } }
+  | { ok: false; error: string };
+export declare function applySatuan(db: any, produkId: number, v: SatuanProduk): any;
+export declare function formatKemasan(qty: number, produk: SatuanProduk | null | undefined): string;
+export declare function kemasanDiTeks(teks: string | null | undefined, kemasan: string | null | undefined): boolean;
+export declare function konversiKemasan(
+  row: { qty: string; harga: string; alokasi?: Record<string, string> },
+  isi: number | null | undefined,
+): { qty: string; harga: string; pas: boolean; selisih: number; alokasi?: Record<string, string> } | null;

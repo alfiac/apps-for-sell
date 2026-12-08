@@ -1,5 +1,5 @@
-import { normKey, validatePayload, validateEditPayload, validateOpnamePayload, validatePindahPayload, validateKeluarPayload, validateBatasPayload, validateBatalPayload, validateBayarPayload } from '../core.js';
-import { savePembelian, getState, editPembelian, saveOpname, getRevisi, getLaporan, savePindah, saveKeluar, getKartuStok, setBatas, batalkanPembelian, simpanBayar } from './repo.js';
+import { normKey, validatePayload, validateEditPayload, validateOpnamePayload, validatePindahPayload, validateKeluarPayload, validateBatasPayload, validateBatalPayload, validateBayarPayload, validateSatuanPayload } from '../core.js';
+import { savePembelian, getState, editPembelian, saveOpname, getRevisi, getLaporan, savePindah, saveKeluar, getKartuStok, setBatas, setSatuan, batalkanPembelian, simpanBayar } from './repo.js';
 import { json, checkToken, serverError } from './http.js';
 import { makeMasterToken, verifyMasterToken, checkPassword, listTable, mergeProduk, setAktif, kosongkanData, tambahToko, ubahToko, TABLES } from './master.js';
 
@@ -232,6 +232,23 @@ export function makeHandlers(deps) {
     }
   }
 
+  // POST /api/satuan { clientId, nama, satuan, kemasan, isi }: satuan dasar dan isi per kemasan produk
+  async function postSatuan(request) {
+    const denied = checkToken(request, env);
+    if (denied) return denied;
+    const body = await request.json().catch(() => undefined);
+    if (body === undefined) return json({ error: 'Body harus JSON.' }, 400);
+    const v = validateSatuanPayload(body);
+    if (!v.ok) return json({ error: v.error }, 400);
+    try {
+      const r = await setSatuan(await db(), v.value);
+      if (r.notFound) return json({ error: 'Produk belum ada di server.' }, 400);
+      return json(r);
+    } catch (err) {
+      return serverError(err);
+    }
+  }
+
   // POST /api/pembelian-batal { clientId, pembelianId, alasan }
   async function postBatal(request) {
     const denied = checkToken(request, env);
@@ -388,6 +405,6 @@ export function makeHandlers(deps) {
 
   return {
     getStateHandler, postPembelian, postFoto, postEdit, postOpname, getRevisiHandler, healthHandler,
-    postMasterLogin, getMasterTable, postMasterAction, getLaporanHandler, postFotoSusulan, getFotoLihat, postPindah, postKeluar, getKartuStokHandler, postBatas, postBatal, postBayar,
+    postMasterLogin, getMasterTable, postMasterAction, getLaporanHandler, postFotoSusulan, getFotoLihat, postPindah, postKeluar, getKartuStokHandler, postBatas, postSatuan, postBatal, postBayar,
   };
 }

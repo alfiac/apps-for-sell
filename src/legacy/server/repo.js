@@ -257,7 +257,7 @@ export async function saveOpname(q, v) {
 // ---------- Baca ----------
 export async function getState(q, { limit = 200 } = {}) {
   const produk = await q(`
-    SELECT p.id, p.nama, p.aktif,
+    SELECT p.id, p.nama, p.aktif, p.satuan, p.kemasan, p.isi,
            COALESCE(MAX(s.qty) FILTER (WHERE s.toko_kode = 'A'), 0) AS stok_a,
            COALESCE(MAX(s.qty) FILTER (WHERE s.toko_kode = 'B'), 0) AS stok_b,
            MAX(s.min_qty) FILTER (WHERE s.toko_kode = 'A') AS min_a,
@@ -271,7 +271,7 @@ export async function getState(q, { limit = 200 } = {}) {
              WHERE i.produk_id = p.id AND b.dibatalkan_pada IS NULL) AS harga_rata
     FROM produk p
     LEFT JOIN stok s ON s.produk_id = p.id
-    GROUP BY p.id, p.nama, p.aktif
+    GROUP BY p.id, p.nama, p.aktif, p.satuan, p.kemasan, p.isi
     ORDER BY p.nama
   `);
   const pembelian = await q(`
@@ -388,6 +388,17 @@ export async function setBatas(q, v) {
     SELECT (SELECT count(*) FROM prod) AS ada, (SELECT count(*) FROM up) AS diubah`, [v.key, JSON.stringify(v.min ?? {})]);
   if (Number(rows[0].ada) === 0) return { notFound: true };
   return { ok: true };
+}
+
+// ---------- Satuan dan isi per kemasan ----------
+// Satu statement. Mengulang kiriman yang sama aman (nilai akhirnya sama), jadi tidak perlu tabel jejak.
+export async function setSatuan(q, v) {
+  const rows = await q(
+    'UPDATE produk SET satuan = $2, kemasan = $3, isi = $4 WHERE key = $1 RETURNING id',
+    [v.key, v.satuan, v.kemasan, v.kemasan ? v.isi : null],
+  );
+  if (!rows.length) return { notFound: true };
+  return { ok: true, id: Number(rows[0].id) };
 }
 
 // ---------- Batalkan pembelian ----------

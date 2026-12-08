@@ -11,14 +11,14 @@ import { BayarDialog, type TargetBayar } from '@/components/bayar-dialog';
 import { DetailProdukDialog, KartuStokDialog, KeluarDialog, OpnameDialog, PindahDialog } from '@/components/stok-dialogs';
 import { RevisiPanel } from '@/components/revisi';
 import { TombolFoto } from '@/components/foto-nota';
-import { normKey } from '@/legacy/core.js';
+import { formatKemasan, normKey } from '@/legacy/core.js';
 import { getCaraNilai, hitungKulak, hitungNilai, setCaraNilai, type CaraNilai } from '@/lib/hitung';
 import { useNota } from '@/lib/nota';
 import { fotoDari, stokDari, useKulak, type Outbox, type Pembelian } from '@/lib/store';
 import { angka, cn, rupiah } from '@/lib/utils';
 import { useToko } from '@/lib/toko';
 
-const LABEL: Record<string, string> = { pembelian: 'Pembelian', edit: 'Edit pembelian', opname: 'Penyesuaian stok', foto: 'Foto susulan', pindah: 'Pindah stok', batas: 'Batas minimum', batal: 'Pembatalan', keluar: 'Rusak / hilang', bayar: 'Pembayaran' };
+const LABEL: Record<string, string> = { pembelian: 'Pembelian', edit: 'Edit pembelian', opname: 'Penyesuaian stok', foto: 'Foto susulan', pindah: 'Pindah stok', batas: 'Batas minimum', batal: 'Pembatalan', keluar: 'Rusak / hilang', bayar: 'Pembayaran', satuan: 'Satuan / kemasan' };
 function infoAntrean(o: Outbox, nama: (k: string) => string) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const x = o as Record<string, any>;
@@ -30,6 +30,7 @@ function infoAntrean(o: Outbox, nama: (k: string) => string) {
     case 'batas': return `${x.nama} · ${Object.entries((x.min as Record<string, number | null>) ?? { A: x.minA, B: x.minB }).map(([k, v]) => `${k} ${v ?? '-'}`).join(' · ')}`;
     case 'keluar': return `${x.nama} · ${angka(x.qty)} ${x.sebab} di ${nama(x.tokoKode)}`;
     case 'pindah': return `${x.nama} · ${angka(x.qty)} dari ${nama(x.dari)} ke ${nama(x.ke)}`;
+    case 'satuan': return `${x.nama} · ${x.kemasan ? `1 ${x.kemasan} = ${angka(x.isi)} ${x.satuan ?? ''}`.trim() : x.satuan || 'tanpa satuan'}`;
     default: {
       const f = x.fotoIds?.length || (x.fotoId ? 1 : 0);
       return `${x.tanggal} · ${x.supplier || '-'} → ${nama(x.tokoSimpan)} · ${x.items?.length ?? 0} item${f ? ` · ${f} foto` : ''}${x.ocr ? ' · data OCR' : ''}`;
@@ -113,7 +114,7 @@ export default function Stok() {
                 const s = stokDari(db, p.id);
                 const b = db.batas[p.id] ?? {};
                 const kurang = (t: string) => b[t] != null && (s[t] ?? 0) <= (b[t] as number);
-                const sel = (t: string) => <td key={t} className={cn('text-right tabular-nums', (s[t] ?? 0) < 0 && 'text-[var(--danger)]', kurang(t) && 'font-semibold text-amber-600')} title={b[t] != null ? `Batas minimum ${angka(b[t])}` : undefined}>{angka(s[t] ?? 0)}</td>;
+                const sel = (t: string) => <td key={t} className={cn('text-right tabular-nums', (s[t] ?? 0) < 0 && 'text-[var(--danger)]', kurang(t) && 'font-semibold text-amber-600')} title={[b[t] != null ? `Batas minimum ${angka(b[t])}` : '', p.kemasan ? formatKemasan(s[t] ?? 0, p) : ''].filter(Boolean).join(' · ') || undefined}>{angka(s[t] ?? 0)}{p.kemasan && p.isi && (s[t] ?? 0) >= p.isi ? <small className="block text-[10px] text-[var(--muted)]">{angka(Math.floor((s[t] ?? 0) / p.isi))} {p.kemasan}</small> : null}</td>;
                 return (
                   <tr key={p.id} className={cn('border-t border-[var(--border)]', p.aktif === false && 'opacity-60')}>
                     <td className="py-2 pr-2"><button type="button" className="text-left font-medium text-[var(--accent)] hover:underline" onClick={() => setDetail(p.id)}>{p.nama}</button>{tk.aktif.some((x) => kurang(x.kode)) ? <> <Chip tone="warn">perlu kulak</Chip></> : null}</td>

@@ -50,6 +50,7 @@ export const BANTUAN = {
       'Label <b>termurah ... di ...</b> menunjukkan toko grosir yang pernah menjual barang itu lebih murah.',
       'Total hitungan beda dengan nota? Di bawah total ada tebakan baris yang salah. Tekan <b>Pakai</b> bila cocok.',
       'Lupa satu barang? Tekan <b>+ Tambah barang</b>.',
+      'Beli per dus padahal stok dihitung per bungkus? Atur dulu <b>Satuan dan kemasan</b> di detail produk (mis. 1 dus = 40 bks). Di nota muncul tombol <b>jadikan ×40</b>: qty dikali isi dan harga dibagi isi. Bila di nota tertulis DUS, tombolnya berwarna kuning.',
     ],
   },
   data: {
@@ -67,6 +68,7 @@ export const BANTUAN = {
     tips: [
       'Penjualan belum dicatat di aplikasi ini, jadi angka stok adalah jumlah barang yang masuk.',
       '<b>Menunggu dikirim</b> berisi catatan yang belum sampai ke server.',
+      'Di detail produk, bagian <b>Satuan dan kemasan</b> mengatur satuan dasar stok dan isi per kemasan. Stok lalu ditampilkan juga dalam kemasan, mis. 85 bks (2 dus + 5 bks).',
     ],
   },
   utang: {

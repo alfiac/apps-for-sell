@@ -17,7 +17,10 @@ export type Halaman = {
   ocr: { width: number; height: number; text: string; lines: BarisOcr[] } | null;
   gt: { text: string; abaikan: boolean; dup?: boolean; gabung?: boolean }[];
 };
-export type Row = { teks: string; nama: string; qty: string; harga: string; peringatan?: string; saranHarga?: string; saranQty?: string; diskon?: string; alokasi?: Record<string, string> };
+export type Row = { teks: string; nama: string; qty: string; harga: string; peringatan?: string; saranHarga?: string; saranQty?: string; diskon?: string; alokasi?: Record<string, string>;
+  // baris yang sudah dikonversi dari kemasan (dus) ke satuan dasar: isi sebelum konversi, untuk dibatalkan
+  kemasanAsal?: { qty: string; harga: string; alokasi?: Record<string, string>; kemasan: string; isi: number; selisih: number };
+};
 export type Editor = {
   mode: 'baru' | 'edit'; recId: number | null; rows: Row[]; supplier: string; tanggal: string; toko: Toko;
   totalNota: string; alasan: string; fotoUrls?: string[];

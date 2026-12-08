@@ -1,5 +1,5 @@
 // @ts-check
-// Modul operasional: pembelian, edit, batal, opname, pindah stok, batas minimum, dan state stok.
+// Modul operasional: pembelian, edit, batal, opname, pindah stok, batas minimum, satuan/kemasan, dan state stok.
 /** @type {import('../../http.js').Rute[]} */
 export const rute = [
   { method: 'GET', path: 'state', handle: (r, h) => h.getStateHandler(r) },
@@ -13,4 +13,5 @@ export const rute = [
   { method: 'POST', path: 'keluar', handle: (r, h) => h.postKeluar(r) },
   { method: 'GET', path: 'kartu-stok', handle: (r, h) => h.getKartuStokHandler(r) },
   { method: 'POST', path: 'batas', handle: (r, h) => h.postBatas(r) },
+  { method: 'POST', path: 'satuan', handle: (r, h) => h.postSatuan(r) },
 ];

@@ -3,9 +3,10 @@
 // - setiap aksi mengubah db lokal dulu, masuk antrean, lalu sinkron (sync.js lama) bila online
 import { create } from 'zustand';
 import {
-  emptyDb, ensureStok, setDaftarToko, normKey, applyPurchase, applyEdit, applyOpname, applyPindah, applyKeluar, applyBatal, applyBayar,
+  emptyDb, ensureStok, setDaftarToko, normKey, applyPurchase, applyEdit, applyOpname, applyPindah, applyKeluar, applyBatal, applyBayar, applySatuan,
   buildPayload, buildEditPayload, buildOpnamePayload, buildPindahPayload, buildKeluarPayload, buildBatasPayload, buildBatalPayload, buildBayarPayload, validateBayarPayload,
-  type StatusBayar,
+  buildSatuanPayload, validateSatuanPayload,
+  type StatusBayar, type SatuanProduk,
 } from '@/legacy/core.js';
 import { syncNow } from '@/legacy/sync.js';
 import { fotoDel, fotoGet } from '@/lib/idb';
@@ -25,7 +26,7 @@ export type Pembelian = {
 // Nota tempo belum lunas dari server (termasuk yang lebih lama dari riwayat pembelian di HP)
 export type Utang = { id: number; clientId: string | null; tanggal: string; supplier: string; tokoSimpan: Toko; total: number; jatuhTempo: string | null };
 export type { StatusBayar };
-export type Produk = { id: number; nama: string; key: string; aktif?: boolean };
+export type Produk = { id: number; nama: string; key: string; aktif?: boolean } & SatuanProduk;
 export type Outbox = Record<string, unknown> & { type?: string; clientId: string; error?: string };
 export type Db = {
   produk: Record<number, Produk>;
@@ -82,6 +83,7 @@ type State = {
   pindah: (produkId: number, dari: Toko, ke: Toko, qty: number, alasan: string) => void;
   keluar: (produkId: number, toko: Toko, qty: number, sebab: Sebab, alasan: string) => void;
   setBatas: (produkId: number, min: Record<string, number | null>) => void;
+  setSatuan: (produkId: number, v: SatuanProduk) => void;
   kosongkanLokal: () => void;
 };
 
@@ -266,6 +268,22 @@ export const useKulak = create<State>((set, get) => {
       ubah((db) => {
         db.batas[produkId] = { ...db.batas[produkId], ...min };
         db.outbox.push(buildBatasPayload({ clientId: idBaru(), nama: db.produk[produkId].nama, min }));
+      });
+      void get().runSync();
+    },
+
+    // Satuan dasar + isi per kemasan (1 dus = 40 bks). Stok tidak berubah, hanya cara menampilkan dan konversi di nota.
+    setSatuan: (produkId, v) => {
+      const p = get().db.produk[produkId];
+      if (!p) throw new Error('Produk tidak ditemukan.');
+      const payload = buildSatuanPayload({ clientId: idBaru(), nama: p.nama, satuan: v.satuan, kemasan: v.kemasan, isi: v.isi });
+      const cek = validateSatuanPayload(payload);
+      if (!cek.ok) throw new Error(cek.error);
+      ubah((db) => {
+        applySatuan(db, produkId, cek.value);
+        // kiriman satuan sebelumnya untuk produk yang sama yang belum terkirim: cukup ganti dengan yang terbaru
+        db.outbox = db.outbox.filter((o) => !(o.type === 'satuan' && o.nama === p.nama && !o.error));
+        db.outbox.push(payload);
       });
       void get().runSync();
     },

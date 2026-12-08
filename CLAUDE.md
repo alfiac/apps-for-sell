@@ -34,6 +34,10 @@ Toko tidak lagi hanya A dan B: tabel `toko` (kode tetap, nama bisa diubah, `akti
 
 `pembelian.bayar` ('lunas' | 'tempo') adalah status sekarang; `jatuh_tempo` diisi untuk nota tempo, `lunas_pada` saat ditandai lunas (jatuh tempo lama tetap sebagai jejak). Setiap perubahan lewat `POST pembelian/bayar` tercatat di `pembelian_bayar` (client_id unik). `GET state` mengirim `utang` (semua nota tempo belum lunas, tidak dibatasi 200 riwayat); di HP pakai `daftarUtang(db, hariLokal())` dari `core.js`, jangan menjumlah `db.pembelian` sendiri. Tanggal jatuh tempo dibandingkan dengan `hariLokal()` (`src/lib/utils.ts`), bukan `hariIni()` (UTC).
 
+## Satuan dan kemasan
+
+Stok, pembelian, opname, dan mutasi **selalu dalam satuan dasar** (`produk.satuan`, mis. bks). `produk.kemasan` + `produk.isi` = satu kemasan besar (1 dus = 40 bks), diatur lewat `POST satuan` (antrean `satuan`, aman dikirim ulang). Konversi dus → satuan dasar terjadi di tabel nota (`konversiKemasan`, `kemasanDiTeks` di `core.js`) sebelum disimpan, jadi server tidak pernah menerima qty dalam kemasan. Untuk menampilkan stok dalam kemasan pakai `formatKemasan(qty, produk)`, jangan menghitung sendiri.
+
 ## Cara menambah fitur (urutan)
 
 1. **Validasi** payload di `src/legacy/core.js` (pola `validateXxxPayload`), plus tipenya di `core.d.ts`.
@@ -85,7 +89,7 @@ Ide lanjutan untuk nota dan harga (belum dikerjakan):
 2. **Tutup PR #1** (`feat/nextjs-sqlite`) dengan catatan "diganti oleh feat/framework-react".
 3. Barang keluar / penjualan (stok berkurang karena terjual). Catatan: perlu jenis baru di `stok_mutasi_jenis_check` (DROP/ADD CONSTRAINT), jadi tidak dikerjakan oleh run otomatis yang hanya boleh ADD COLUMN / CREATE TABLE.
 4. Retur ke supplier (perlu jenis mutasi baru juga, lihat poin 3).
-5. Satuan dan isi per kemasan (1 dus = 40 bks).
+5. ~~Satuan dan isi per kemasan~~ (selesai 8 Des 2026, menunggu merge). Lanjutan: beberapa kemasan per produk (pak dan dus), harga jual per kemasan.
 6. Biaya tambahan per nota (ongkir, diskon) dibagi ke barang.
 7. Login per orang dan jejak siapa mengubah apa.
 

@@ -8,7 +8,7 @@ import { DataTable } from '@/components/ui/data-table';
 import { Field, Input } from '@/components/ui/input';
 import { Seg } from '@/components/ui/seg';
 import { Button } from '@/components/ui/button';
-import { detailProduk, kartuStok, parseAngka } from '@/legacy/core.js';
+import { detailProduk, formatKemasan, kartuStok, parseAngka } from '@/legacy/core.js';
 import { api, getMode } from '@/lib/api';
 import { stokDari, useKulak, type Sebab, type Toko } from '@/lib/store';
 import { angka, cn, rupiah } from '@/lib/utils';
@@ -165,6 +165,44 @@ export function OpnameDialog({ produkId, tutup }: Buka) {
   );
 }
 
+// Satuan dasar stok + satu kemasan besar (1 dus = 40 bks). Input sendiri (bukan bagian form batas),
+// supaya menyimpan satuan tidak ikut mengirim batas minimum.
+function SatuanProduk({ produkId }: { produkId: number }) {
+  const p = useKulak((s) => s.db.produk[produkId]);
+  const setSatuan = useKulak((s) => s.setSatuan);
+  const [satuan, setSat] = useState(p?.satuan ?? '');
+  const [kemasan, setKem] = useState(p?.kemasan ?? '');
+  const [isi, setIsi] = useState(p?.isi != null ? String(p.isi) : '');
+  const [pesan, setPesan] = useState<{ ok: boolean; teks: string } | null>(null);
+  if (!p) return null;
+  function simpan() {
+    setPesan(null);
+    const n = isi.trim() === '' ? null : parseAngka(isi, { desimal: true });
+    if (n !== null && !Number.isFinite(n)) { setPesan({ ok: false, teks: 'Isi per kemasan harus angka.' }); return; }
+    try {
+      setSatuan(produkId, { satuan, kemasan: kemasan.trim() || null, isi: kemasan.trim() ? n : null });
+      setPesan({ ok: true, teks: 'Satuan tersimpan.' });
+    } catch (err) {
+      setPesan({ ok: false, teks: (err as Error).message });
+    }
+  }
+  return (
+    <details className="rounded-xl border border-[var(--border)] p-2" open={Boolean(p.satuan || p.kemasan)}>
+      <summary className="cursor-pointer font-medium">Satuan dan kemasan{p.kemasan && p.isi ? `: 1 ${p.kemasan} = ${angka(p.isi)} ${p.satuan ?? ''}` : p.satuan ? `: ${p.satuan}` : ''}</summary>
+      <p className="mt-1 text-xs text-[var(--muted)]">Stok selalu dihitung dalam satuan dasar. Bila barang dibeli per kemasan, tabel nota menawarkan konversi (qty × isi, harga ÷ isi).</p>
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        <Field label="Satuan dasar"><Input value={satuan} onChange={(e) => setSat(e.target.value)} placeholder="bks" aria-label="Satuan dasar" /></Field>
+        <Field label="Kemasan"><Input value={kemasan} onChange={(e) => setKem(e.target.value)} placeholder="dus" aria-label="Nama kemasan" /></Field>
+        <Field label="Isi"><Input value={isi} onChange={(e) => setIsi(e.target.value)} inputMode="decimal" placeholder="40" aria-label="Isi per kemasan" /></Field>
+      </div>
+      <div className="mt-2 flex items-center gap-2">
+        <Button type="button" size="sm" variant="outline" onClick={simpan}>Simpan satuan</Button>
+        {pesan ? <span role={pesan.ok ? 'status' : 'alert'} className={cn('text-xs', pesan.ok ? 'text-[var(--ok)]' : 'text-[var(--danger)]')}>{pesan.teks}</span> : null}
+      </div>
+    </details>
+  );
+}
+
 export function DetailProdukDialog({ produkId, tutup, onPindah, onOpname, onKeluar, onKartu }: Buka & { onPindah: (id: number) => void; onOpname: (id: number) => void; onKeluar: (id: number) => void; onKartu: (id: number) => void }) {
   const db = useKulak((s) => s.db);
   const setBatas = useKulak((s) => s.setBatas);
@@ -190,11 +228,12 @@ export function DetailProdukDialog({ produkId, tutup, onPindah, onOpname, onKelu
       }}
     >
       <div className="grid grid-cols-2 gap-2 text-sm">
-        {[...t.aktif.map((x) => [x.nama, angka(s[x.kode] ?? 0)]), ['Harga terakhir', d?.hargaTerakhir == null ? '—' : rupiah(d.hargaTerakhir)], ['Harga rata-rata', d?.hargaRata == null ? '—' : rupiah(d.hargaRata)]].map(([k, v]) => (
+        {[...t.aktif.map((x) => [x.nama, p ? formatKemasan(s[x.kode] ?? 0, p) : angka(s[x.kode] ?? 0)]), ['Harga terakhir', d?.hargaTerakhir == null ? '—' : rupiah(d.hargaTerakhir)], ['Harga rata-rata', d?.hargaRata == null ? '—' : rupiah(d.hargaRata)]].map(([k, v]) => (
           <div key={k} className="rounded-xl bg-[var(--background)] p-2"><small className="text-[var(--muted)]">{k}</small><p className="font-semibold tabular-nums">{v}</p></div>
         ))}
       </div>
       {d?.jumlahBeli ? <p className="text-xs text-[var(--muted)]">Dibeli {d.jumlahBeli}× · total {angka(d.qtyTotal)} · harga {rupiah(d.hargaMin)} – {rupiah(d.hargaMax)}</p> : null}
+      {produkId != null ? <SatuanProduk key={produkId} produkId={produkId} /> : null}
       <h3 className="font-medium">Batas minimum</h3>
       <p className="text-xs text-[var(--muted)]">Bila stok sama dengan atau di bawah angka ini, barang masuk daftar <b>Perlu kulak</b>. Kosongkan untuk tanpa batas.</p>
       <div className="grid grid-cols-2 gap-3" key={produkId ?? 'x'}>

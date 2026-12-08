@@ -10,7 +10,7 @@ import { Field, Input } from '@/components/ui/input';
 import { Chip, Seg } from '@/components/ui/seg';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { GambarFoto } from '@/components/foto-nota';
-import { bestMatch, cariSelisih, cekHarga, normKey, parseAngka, peringatanNota, summarizeRows, tambahHari, validateRow } from '@/legacy/core.js';
+import { bestMatch, cariSelisih, cekHarga, kemasanDiTeks, konversiKemasan, normKey, parseAngka, peringatanNota, summarizeRows, tambahHari, validateRow } from '@/legacy/core.js';
 import { bacaBatasNaik } from '@/lib/tampilan';
 import { useNota, type Row } from '@/lib/nota';
 import { produkAktif, useKulak, type InputNota, type Item, type Toko } from '@/lib/store';
@@ -110,6 +110,20 @@ export default function Nota() {
     else if (x.jenis === 'harga') setRow(x.i, { harga: String(x.nilai) }, true);
     else if (x.jenis === 'dobel') hapusRow(x.i);
   };
+  // Baris dibeli per kemasan (dus) → satuan dasar stok: qty × isi, harga ÷ isi. Bisa dibatalkan.
+  const keKemasan = (i: number, row: Row, p: { kemasan?: string | null; isi?: number | null }) => {
+    const k = konversiKemasan(row, p.isi);
+    if (!k || !p.kemasan || !p.isi) return;
+    setRow(i, {
+      qty: k.qty, harga: k.harga, ...(k.alokasi ? { alokasi: k.alokasi } : {}),
+      kemasanAsal: { qty: row.qty, harga: row.harga, ...(row.alokasi ? { alokasi: row.alokasi } : {}), kemasan: p.kemasan, isi: p.isi, selisih: k.selisih },
+    }, true);
+  };
+  const batalKemasan = (i: number, row: Row) => {
+    const a = row.kemasanAsal;
+    if (!a) return;
+    setRow(i, { qty: a.qty, harga: a.harga, alokasi: a.alokasi, kemasanAsal: undefined }, true);
+  };
   const daftarFoto = isEdit ? editor.fotoUrls ?? [] : halaman.map((h) => h.foto.url);
 
   function simpan() {
@@ -194,7 +208,10 @@ export default function Nota() {
           {editor.rows.map((row, i) => {
             const err = validateRow(row) as Partial<Record<'nama' | 'qty' | 'harga', string>>;
             const first = err.nama ?? err.qty ?? err.harga;
-            const lama = produkPerKey.has(normKey(row.nama));
+            const prod = produkPerKey.get(normKey(row.nama));
+            const lama = Boolean(prod);
+            const bisaKemasan = Boolean(prod?.kemasan && prod.isi && !row.kemasanAsal);
+            const kemasanTertulis = bisaKemasan && kemasanDiTeks(row.teks || row.nama, prod!.kemasan);
             const saran = !err.nama && !lama ? miripDengan(row.nama) : null;
             const it = first ? null : rowToItem(row);
             const c = cekRow(row);
@@ -213,10 +230,10 @@ export default function Nota() {
                   <button type="button" onClick={() => hapusRow(i)} aria-label={`Hapus baris ${i + 1}`} className="rounded-full p-2 text-[var(--muted)] hover:bg-[var(--border)]"><X className="size-4" /></button>
                 </div>
                 <div className="flex items-center gap-2 pl-7">
-                  <Input inputMode="decimal" value={row.qty} placeholder="Qty" aria-label={`Qty baris ${i + 1}`} className={cn('w-20', merah('qty'))} title={err.qty} onChange={(e) => setRow(i, { qty: e.target.value }, true)} />
+                  <Input inputMode="decimal" value={row.qty} placeholder="Qty" aria-label={`Qty baris ${i + 1}`} className={cn('w-20', merah('qty'))} title={err.qty} onChange={(e) => setRow(i, { qty: e.target.value, kemasanAsal: undefined }, true)} />
                   <span className="text-[var(--muted)]">×</span>
                   <Input inputMode="numeric" value={row.harga} placeholder="Harga satuan" aria-label={`Harga baris ${i + 1}`} className={cn('flex-1', merah('harga'))} title={err.harga}
-                    onChange={(e) => setRow(i, { harga: e.target.value }, true)}
+                    onChange={(e) => setRow(i, { harga: e.target.value, kemasanAsal: undefined }, true)}
                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (i === editor.rows.length - 1) tambahRow(); } }} />
                   <span className="w-24 text-right text-sm tabular-nums">{it ? angka(it.qty * it.harga) : '—'}</span>
                 </div>
@@ -234,6 +251,18 @@ export default function Nota() {
                   {!first && !c.salahBaca && !c.naik && !c.turun && c.terakhir != null && c.terakhir !== parseAngka(row.harga) ? <Chip>terakhir {angka(c.terakhir)}</Chip> : null}
                   {!first && c.termurah && c.termurah.harga < parseAngka(row.harga) ? <Chip>termurah {angka(c.termurah.harga)}{c.termurah.supplier ? ` di ${c.termurah.supplier}` : ''}</Chip> : null}
                   {row.diskon && !row.peringatan ? <Chip>diskon {angka(Number(row.diskon))} di nota</Chip> : null}
+                  {bisaKemasan && !first ? (
+                    <button type="button" className={kemasanTertulis ? 'rounded-full border border-amber-500 bg-[var(--warning)] px-2 py-0.5' : tombolSaran} onClick={() => keKemasan(i, row, prod!)}>
+                      {kemasanTertulis ? `di nota per ${prod!.kemasan}: ` : `beli per ${prod!.kemasan}? `}jadikan ×{angka(prod!.isi!)}{prod!.satuan ? ` ${prod!.satuan}` : ''}
+                    </button>
+                  ) : null}
+                  {row.kemasanAsal ? (
+                    <>
+                      <Chip>dari {row.kemasanAsal.qty} {row.kemasanAsal.kemasan} × {angka(parseAngka(row.kemasanAsal.harga))}</Chip>
+                      {row.kemasanAsal.selisih ? <Chip tone="warn">harga dibulatkan, subtotal {row.kemasanAsal.selisih > 0 ? '+' : ''}{angka(row.kemasanAsal.selisih)}</Chip> : null}
+                      <button type="button" className={tombolSaran} onClick={() => batalKemasan(i, row)}>batalkan konversi</button>
+                    </>
+                  ) : null}
                   {tk.aktif.length > 1 ? (
                     <button type="button" className={tombolSaran} onClick={() => {
                       setRow(i, { alokasi: row.alokasi ? undefined : { [tokoPakai]: row.qty } });
