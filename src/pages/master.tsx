@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DataTable, type Kolom } from '@/components/ui/data-table';
 import { FormDialog } from '@/components/form-dialog';
+import { MasterToko } from '@/components/master-toko';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { Field, Input } from '@/components/ui/input';
 import { normKey } from '@/legacy/core.js';
@@ -99,6 +100,7 @@ export default function Master() {
 
       {masuk ? (
         <>
+          <MasterToko onUbah={() => void qc.invalidateQueries({ queryKey: ['master'] })} />
           <div className="flex flex-wrap gap-2">
             {tabelList.map((t) => (
               <button key={t.id} type="button" onClick={() => { setTabel(t.id); setPage(1); setCari(''); }} className={cn('rounded-full border border-[var(--border)] px-3 py-1 text-xs', tabel === t.id && 'border-[var(--accent)] bg-[var(--accent)] text-white')}>

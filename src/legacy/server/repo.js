@@ -9,8 +9,8 @@
 // - stok toko terpilih bertambah, toko lain dipastikan punya baris (qty 0)
 const SAVE_SQL = `
 WITH it AS (
-  SELECT x.nama, x.key, x.qty, x.harga, x.urut, COALESCE(x.teks, x.nama) AS teks, COALESCE(x.teks_key, x.key) AS teks_key
-  FROM jsonb_to_recordset($8::jsonb) AS x(nama text, key text, qty numeric, harga numeric, urut int, teks text, teks_key text)
+  SELECT x.nama, x.key, x.qty, x.harga, x.urut, COALESCE(x.teks, x.nama) AS teks, COALESCE(x.teks_key, x.key) AS teks_key, x.alokasi
+  FROM jsonb_to_recordset($8::jsonb) AS x(nama text, key text, qty numeric, harga numeric, urut int, teks text, teks_key text, alokasi jsonb)
 ),
 sup AS (
   INSERT INTO supplier (nama, key) SELECT $3, $12 WHERE $12 <> ''
@@ -29,30 +29,34 @@ prod AS (
   ON CONFLICT (key) DO UPDATE SET key = EXCLUDED.key
   RETURNING id, key
 ),
+ex AS (
+  -- qty per toko per barang: alokasi, atau semua ke toko utama ($4)
+  SELECT it.key, a.key AS toko, a.value::numeric AS qty
+  FROM it CROSS JOIN LATERAL jsonb_each_text(COALESCE(it.alokasi, jsonb_build_object($4::text, it.qty))) a
+),
 st AS (
   INSERT INTO stok (produk_id, toko_kode, qty)
-  SELECT prod.id, t.kode,
-         CASE WHEN t.kode = $4 AND EXISTS (SELECT 1 FROM p) THEN SUM(it.qty) ELSE 0 END
-  FROM it
-  JOIN prod USING (key)
+  SELECT prod.id, t.kode, CASE WHEN EXISTS (SELECT 1 FROM p) THEN COALESCE(SUM(ex.qty), 0) ELSE 0 END
+  FROM prod
   CROSS JOIN toko t
+  LEFT JOIN ex ON ex.key = prod.key AND ex.toko = t.kode
   GROUP BY prod.id, t.kode
   ON CONFLICT (produk_id, toko_kode)
   DO UPDATE SET qty = stok.qty + EXCLUDED.qty, diubah_pada = now()
   RETURNING produk_id
 ),
 ins AS (
-  INSERT INTO pembelian_item (pembelian_id, produk_id, nama, qty, harga, teks_nota)
-  SELECT p.id, prod.id, it.nama, it.qty, it.harga, it.teks
+  INSERT INTO pembelian_item (pembelian_id, produk_id, nama, qty, harga, teks_nota, alokasi)
+  SELECT p.id, prod.id, it.nama, it.qty, it.harga, it.teks, it.alokasi
   FROM it JOIN prod USING (key) CROSS JOIN p
   ORDER BY it.urut
   RETURNING id
 ),
 mut AS (
   INSERT INTO stok_mutasi (produk_id, toko_kode, delta, jenis, ref_id)
-  SELECT prod.id, $4, SUM(it.qty), 'pembelian', p.id
-  FROM it JOIN prod USING (key) CROSS JOIN p
-  GROUP BY prod.id, p.id
+  SELECT prod.id, ex.toko, SUM(ex.qty), 'pembelian', p.id
+  FROM ex JOIN prod USING (key) CROSS JOIN p
+  GROUP BY prod.id, ex.toko, p.id
   RETURNING id
 ),
 al AS (
@@ -98,7 +102,7 @@ rv AS (
     (SELECT jsonb_build_object(
         'tanggal', to_char(b.tanggal, 'YYYY-MM-DD'), 'supplier', b.supplier, 'toko', b.toko_kode,
         'total', b.total, 'total_nota', b.total_nota,
-        'items', COALESCE((SELECT jsonb_agg(jsonb_build_object('nama', i.nama, 'teks', i.teks_nota, 'qty', i.qty, 'harga', i.harga) ORDER BY i.id)
+        'items', COALESCE((SELECT jsonb_agg(jsonb_build_object('nama', i.nama, 'teks', i.teks_nota, 'qty', i.qty, 'harga', i.harga, 'alokasi', i.alokasi) ORDER BY i.id)
                            FROM pembelian_item i WHERE i.pembelian_id = b.id), '[]'::jsonb))
      FROM pembelian b WHERE b.id = cur.id),
     $9::jsonb
@@ -107,8 +111,8 @@ rv AS (
   RETURNING id
 ),
 it AS (
-  SELECT x.nama, x.key, x.qty, x.harga, x.urut, COALESCE(x.teks, x.nama) AS teks, COALESCE(x.teks_key, x.key) AS teks_key
-  FROM jsonb_to_recordset($8::jsonb) AS x(nama text, key text, qty numeric, harga numeric, urut int, teks text, teks_key text)
+  SELECT x.nama, x.key, x.qty, x.harga, x.urut, COALESCE(x.teks, x.nama) AS teks, COALESCE(x.teks_key, x.key) AS teks_key, x.alokasi
+  FROM jsonb_to_recordset($8::jsonb) AS x(nama text, key text, qty numeric, harga numeric, urut int, teks text, teks_key text, alokasi jsonb)
 ),
 prod AS (
   INSERT INTO produk (nama, key)
@@ -116,12 +120,17 @@ prod AS (
   ON CONFLICT (key) DO UPDATE SET key = EXCLUDED.key
   RETURNING id, key
 ),
+ex AS (
+  SELECT it.key, a.key AS toko, a.value::numeric AS qty
+  FROM it CROSS JOIN LATERAL jsonb_each_text(COALESCE(it.alokasi, jsonb_build_object($6::text, it.qty))) a
+),
 delta AS (
   SELECT produk_id, toko, SUM(d) AS d FROM (
-    SELECT i.produk_id, cur.toko_kode AS toko, -i.qty AS d
+    SELECT i.produk_id, a.key AS toko, -(a.value::numeric) AS d
     FROM pembelian_item i JOIN cur ON i.pembelian_id = cur.id
+    CROSS JOIN LATERAL jsonb_each_text(COALESCE(i.alokasi, jsonb_build_object(cur.toko_kode, i.qty))) a
     UNION ALL
-    SELECT prod.id, $6::text, it.qty FROM it JOIN prod USING (key)
+    SELECT prod.id, ex.toko, ex.qty FROM ex JOIN prod USING (key)
   ) u
   GROUP BY produk_id, toko
 ),
@@ -141,8 +150,8 @@ del AS (
   RETURNING id
 ),
 ins AS (
-  INSERT INTO pembelian_item (pembelian_id, produk_id, nama, qty, harga, teks_nota)
-  SELECT cur.id, prod.id, it.nama, it.qty, it.harga, it.teks
+  INSERT INTO pembelian_item (pembelian_id, produk_id, nama, qty, harga, teks_nota, alokasi)
+  SELECT cur.id, prod.id, it.nama, it.qty, it.harga, it.teks, it.alokasi
   FROM it JOIN prod USING (key) CROSS JOIN cur
   WHERE EXISTS (SELECT 1 FROM rv)
   ORDER BY it.urut
@@ -158,6 +167,7 @@ mut AS (
   SELECT dl.produk_id, dl.toko, dl.d, 'edit', (SELECT id FROM cur)
   FROM delta dl
   WHERE dl.d <> 0 AND EXISTS (SELECT 1 FROM rv)
+  ORDER BY dl.produk_id, dl.d, dl.toko
   RETURNING id
 ),
 upd AS (
@@ -185,7 +195,7 @@ export async function editPembelian(q, v) {
   const items = v.items.map((it, urut) => ({ ...it, teks_key: it.teksKey ?? it.key, urut }));
   const sesudah = {
     tanggal: v.tanggal, supplier: v.supplier, toko: v.tokoSimpan, total: v.total, total_nota: v.totalNota ?? null,
-    items: v.items.map(({ nama, teks, qty, harga }) => ({ nama, teks, qty, harga })),
+    items: v.items.map(({ nama, teks, qty, harga, alokasi }) => ({ nama, teks, qty, harga, alokasi: alokasi ?? null })),
   };
   const rows = await q(EDIT_SQL, [
     v.pembelianId, v.clientId, v.alasan, v.tanggal, v.supplier, v.tokoSimpan, v.total,
@@ -251,6 +261,8 @@ export async function getState(q, { limit = 200 } = {}) {
            COALESCE(MAX(s.qty) FILTER (WHERE s.toko_kode = 'B'), 0) AS stok_b,
            MAX(s.min_qty) FILTER (WHERE s.toko_kode = 'A') AS min_a,
            MAX(s.min_qty) FILTER (WHERE s.toko_kode = 'B') AS min_b,
+           COALESCE(jsonb_object_agg(s.toko_kode, s.qty) FILTER (WHERE s.toko_kode IS NOT NULL), '{}'::jsonb) AS stok,
+           COALESCE(jsonb_object_agg(s.toko_kode, s.min_qty) FILTER (WHERE s.min_qty IS NOT NULL), '{}'::jsonb) AS min,
            -- harga beli untuk nilai stok: terakhir (menurut tanggal nota) dan rata-rata tertimbang semua pembelian
            (SELECT i.harga FROM pembelian_item i JOIN pembelian b ON b.id = i.pembelian_id
              WHERE i.produk_id = p.id AND b.dibatalkan_pada IS NULL ORDER BY b.tanggal DESC, i.id DESC LIMIT 1) AS harga_terakhir,
@@ -266,7 +278,7 @@ export async function getState(q, { limit = 200 } = {}) {
            b.total_nota, b.foto_url, b.foto_urls,
            (SELECT count(*) FROM pembelian_revisi r WHERE r.pembelian_id = b.id) AS jumlah_revisi,
            COALESCE(json_agg(json_build_object(
-             'produk_id', i.produk_id, 'nama', i.nama, 'teks_nota', i.teks_nota, 'qty', i.qty, 'harga', i.harga
+             'produk_id', i.produk_id, 'nama', i.nama, 'teks_nota', i.teks_nota, 'qty', i.qty, 'harga', i.harga, 'alokasi', i.alokasi
            ) ORDER BY i.id) FILTER (WHERE i.id IS NOT NULL), '[]') AS items
     FROM (SELECT * FROM pembelian WHERE dibatalkan_pada IS NULL ORDER BY tanggal DESC, id DESC LIMIT $1) b
     LEFT JOIN pembelian_item i ON i.pembelian_id = b.id
@@ -285,7 +297,8 @@ export async function getState(q, { limit = 200 } = {}) {
     ORDER BY a.jumlah DESC LIMIT 2000
   `);
   const supplier = await q('SELECT nama FROM supplier ORDER BY nama LIMIT 1000');
-  return { produk, pembelian, opname, alias, supplier: supplier.map((s) => s.nama) };
+  const toko = await q('SELECT kode, nama, aktif, urutan FROM toko ORDER BY urutan, kode');
+  return { produk, pembelian, opname, alias, supplier: supplier.map((s) => s.nama), toko };
 }
 
 // Riwayat edit satu pembelian, terbaru dulu.
@@ -302,7 +315,7 @@ export async function getRevisi(q, pembelianId) {
 export async function getLaporan(q, { dari, sampai, limit = 5000 } = {}) {
   const rows = await q(`
     SELECT b.id, to_char(b.tanggal, 'YYYY-MM-DD') AS tanggal, b.supplier, b.toko_kode AS toko, b.total,
-           COALESCE(json_agg(json_build_object('nama', p.nama, 'qty', i.qty, 'harga', i.harga) ORDER BY i.id)
+           COALESCE(json_agg(json_build_object('nama', p.nama, 'qty', i.qty, 'harga', i.harga, 'alokasi', i.alokasi) ORDER BY i.id)
                     FILTER (WHERE i.id IS NOT NULL), '[]') AS items
     FROM pembelian b
     LEFT JOIN pembelian_item i ON i.pembelian_id = b.id
@@ -351,17 +364,19 @@ export async function savePindah(q, v) {
 }
 
 // ---------- Batas stok minimum ----------
-// min_a / min_b: angka >= 0, atau null untuk menghapus batas. Baris stok dibuat bila belum ada.
+// v.min: { [kodeToko]: angka >= 0 | null }. null menghapus batas. Toko yang tidak dikenal diabaikan.
 export async function setBatas(q, v) {
   const rows = await q(`
     WITH prod AS (SELECT id FROM produk WHERE key = $1),
     up AS (
       INSERT INTO stok (produk_id, toko_kode, qty, min_qty)
-      SELECT prod.id, x.toko, 0, x.m FROM prod CROSS JOIN (VALUES ('A', $2::numeric), ('B', $3::numeric)) AS x(toko, m)
+      SELECT prod.id, t.kode, 0, x.value::numeric
+      FROM prod CROSS JOIN jsonb_each_text($2::jsonb) AS x
+      JOIN toko t ON t.kode = x.key
       ON CONFLICT (produk_id, toko_kode) DO UPDATE SET min_qty = EXCLUDED.min_qty
       RETURNING produk_id
     )
-    SELECT (SELECT count(*) FROM prod) AS ada, (SELECT count(*) FROM up) AS diubah`, [v.key, v.minA, v.minB]);
+    SELECT (SELECT count(*) FROM prod) AS ada, (SELECT count(*) FROM up) AS diubah`, [v.key, JSON.stringify(v.min ?? {})]);
   if (Number(rows[0].ada) === 0) return { notFound: true };
   return { ok: true };
 }
@@ -381,19 +396,20 @@ bt AS (
   RETURNING pembelian_id
 ),
 qty AS (
-  SELECT i.produk_id, SUM(i.qty) AS q
-  FROM pembelian_item i JOIN bt ON bt.pembelian_id = i.pembelian_id
-  GROUP BY i.produk_id
+  SELECT i.produk_id, a.key AS toko, SUM(a.value::numeric) AS q
+  FROM pembelian_item i JOIN bt ON bt.pembelian_id = i.pembelian_id JOIN cur ON cur.id = i.pembelian_id
+  CROSS JOIN LATERAL jsonb_each_text(COALESCE(i.alokasi, jsonb_build_object(cur.toko_kode, i.qty))) a
+  GROUP BY i.produk_id, a.key
 ),
 st AS (
   INSERT INTO stok (produk_id, toko_kode, qty)
-  SELECT qty.produk_id, cur.toko_kode, -qty.q FROM qty CROSS JOIN cur
+  SELECT qty.produk_id, qty.toko, -qty.q FROM qty
   ON CONFLICT (produk_id, toko_kode) DO UPDATE SET qty = stok.qty + EXCLUDED.qty, diubah_pada = now()
   RETURNING produk_id
 ),
 mut AS (
   INSERT INTO stok_mutasi (produk_id, toko_kode, delta, jenis, ref_id)
-  SELECT qty.produk_id, cur.toko_kode, -qty.q, 'hapus', cur.id FROM qty CROSS JOIN cur
+  SELECT qty.produk_id, qty.toko, -qty.q, 'hapus', cur.id FROM qty CROSS JOIN cur
   RETURNING id
 ),
 upd AS (

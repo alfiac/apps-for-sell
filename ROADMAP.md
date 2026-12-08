@@ -1,6 +1,6 @@
 # Checklist fitur Kulak Stok
 
-Fokus: **pembelian (kulakan)**, **stok per toko (sekarang Toko A / Toko B)**, dan **monitor aset**. Diperbarui 6 Desember 2026.
+Fokus: **pembelian (kulakan)**, **stok per toko (sekarang Toko A / Toko B)**, dan **monitor aset**. Diperbarui 8 Desember 2026.
 
 Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 
@@ -20,8 +20,8 @@ Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 - [x] Pelacak selisih total nota: tebak qty kurang, harga salah satu digit, baris dobel, atau barang terlewat (tombol Pakai)
 - [x] Layar foto nota fokus ke potongan gambar: tombol Abaikan per baris, teks bacaan disembunyikan (tetap dipakai), status pasangan nama ↔ harga per baris
 - [x] Baris yang pasangannya tidak benar (nama tanpa harga, harga tanpa nama) tetap masuk tabel bertanda merah dan bisa digabung ke baris di atasnya
-- [ ] Master toko: tambah toko baru dan ubah nama toko (kode toko tetap), toko aktif/arsip
-- [ ] Barang satu nota dibagi ke beberapa toko (alokasi qty per toko per barang), atau sebagian saja
+- [x] Master toko (Master data, berpassword): tambah toko tanpa batas, ubah nama, arsip/aktifkan (kode tetap; arsip ditolak bila stok masih ada)
+- [x] Barang satu nota dibagi ke beberapa toko atau dipindah seluruhnya ke toko lain (tombol "bagi / pindah toko" per baris; stok, edit, batal, dan laporan per toko mengikuti pembagian)
 - [x] Tabel nota editable, saran produk mirip, kamus alias (nama di nota → produk)
 - [x] Supplier sebagai data sendiri + saran nama
 - [x] Edit pembelian dengan alasan, before/after revisi

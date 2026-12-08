@@ -5,9 +5,11 @@ import { Button } from '@/components/ui/button';
 import { normKey } from '@/legacy/core.js';
 import { produkAktif, stokDari, useKulak } from '@/lib/store';
 import { angka } from '@/lib/utils';
+import { useToko } from '@/lib/toko';
 
 // Daftar produk dengan pencarian + satu tombol aksi (dipakai halaman Pindah dan Sesuaikan stok)
 export function PilihProduk({ aksi, onPilih }: { aksi: string; onPilih: (id: number) => void }) {
+  const tk = useToko();
   const db = useKulak((s) => s.db);
   useKulak((s) => s.versi);
   const [cari, setCari] = useState('');
@@ -21,7 +23,7 @@ export function PilihProduk({ aksi, onPilih }: { aksi: string; onPilih: (id: num
           const s = stokDari(db, p.id);
           return (
             <li key={p.id} className="flex items-center justify-between gap-2 py-2 text-sm">
-              <span className="flex flex-col"><b>{p.nama}</b><small className="text-[var(--muted)]">Toko A {angka(s.A)} · Toko B {angka(s.B)}</small></span>
+              <span className="flex flex-col"><b>{p.nama}</b><small className="text-[var(--muted)]">{tk.aktif.map((x) => `${x.nama} ${angka(s[x.kode] ?? 0)}`).join(' · ')}</small></span>
               <Button size="sm" variant="outline" onClick={() => onPilih(p.id)}>{aksi}</Button>
             </li>
           );

@@ -11,6 +11,7 @@ import { MENU } from '@/lib/menu';
 import { useNota } from '@/lib/nota';
 import { useKulak } from '@/lib/store';
 import { angka, rupiah } from '@/lib/utils';
+import { useToko } from '@/lib/toko';
 
 const tile = 'flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 text-left hover:bg-[var(--border)]/50';
 // Di luar komponen halaman: kalau didefinisikan di dalam, React menganggapnya komponen baru tiap render (dibongkar-pasang)
@@ -22,6 +23,7 @@ function Tile({ icon: Icon, label, ket, onClick, to }: { icon: typeof Image; lab
 const sapaan = () => { const j = new Date().getHours(); return j < 11 ? 'Selamat pagi' : j < 15 ? 'Selamat siang' : j < 18 ? 'Selamat sore' : 'Selamat malam'; };
 
 export default function Beranda() {
+  const tk = useToko();
   const db = useKulak((s) => s.db);
   const nav = useNavigate();
   const bukaContoh = useBukaContoh();
@@ -37,7 +39,7 @@ export default function Beranda() {
     <PageLayout title={sapaan()} back={null} bantuan="beranda">
       <div className="grid grid-cols-2 gap-3">
         <StatCard label="Belanja bulan ini" value={rupiah(bulan.total)} hint={`${angka(bulan.nota)} nota`} />
-        <StatCard label="Nilai stok" value={rupiah(nilai.total)} hint="Toko A + B" />
+        <StatCard label="Nilai stok" value={rupiah(nilai.total)} hint={tk.aktif.map((x) => x.nama).join(' + ')} />
       </div>
       {db.outbox.length ? <p className="rounded-xl bg-[var(--accent-soft)] px-3 py-2 text-sm">{angka(db.outbox.length)} catatan menunggu dikirim</p> : null}
       {kulak.length ? (

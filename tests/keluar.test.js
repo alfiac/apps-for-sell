@@ -37,7 +37,7 @@ test('barang keluar: validasi, produk tidak dikenal, dan lewat endpoint', async 
   const dasar = { clientId: 'keluar-0002', nama: 'X', tokoKode: 'A', qty: 1, sebab: 'rusak' };
   assert.equal(validateKeluarPayload({ ...dasar, qty: 0 }).ok, false);
   assert.equal(validateKeluarPayload({ ...dasar, sebab: 'dicuri' }).ok, false);
-  assert.equal(validateKeluarPayload({ ...dasar, tokoKode: 'C' }).ok, false);
+  assert.equal(validateKeluarPayload({ ...dasar, tokoKode: 'toko salah!' }).ok, false);
   const h = makeHandlers({ getQuery: () => q, putBlob: async () => ({}), env: {} });
   const r = await h.postKeluar(new Request('https://x', { method: 'POST', body: JSON.stringify({ ...dasar, clientId: 'keluar-0003', nama: 'Tidak Ada' }) }));
   assert.equal(r.status, 400);

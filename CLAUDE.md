@@ -26,6 +26,10 @@ React 19 + TS strict · Vite 7 · React Router 7 · Zustand (data di HP + antrea
 
 Detail lengkap dan peta folder: `MIGRASI.md`. Checklist fitur: `ROADMAP.md`.
 
+## Toko dinamis
+
+Toko tidak lagi hanya A dan B: tabel `toko` (kode tetap, nama bisa diubah, `aktif`) dikelola di Master data. Daftar toko ikut `state.toko` ke `db.toko` di HP; pakai `useToko()` (`src/lib/toko.ts`) untuk nama dan pilihan toko, jangan menulis "Toko A"/"Toko B" langsung. Stok dan batas per toko berbentuk `{ [kode]: angka }`. `pembelian_item.alokasi` (jsonb, kode→qty; null = semua ke toko utama nota) dipakai SAVE/EDIT/BATAL dan laporan per toko; helpernya `rapikanAlokasi`/`bagiToko` di `core.js`. Server menolak toko yang tidak ada atau diarsipkan (`cekToko` di handlers).
+
 ## Cara menambah fitur (urutan)
 
 1. **Validasi** payload di `src/legacy/core.js` (pola `validateXxxPayload`), plus tipenya di `core.d.ts`.

@@ -202,6 +202,58 @@ export async function setAktif(q, tx, produkId, aktif) {
   return { ok: true };
 }
 
+// ---------- master toko ----------
+const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
+
+// Kode toko dibuat otomatis (A, B, C, ... lalu T27, T28) dan tidak pernah berubah, supaya riwayat tetap tersambung.
+function kodeBerikut(ada) {
+  for (let i = 0; i < 26; i++) {
+    const k = String.fromCharCode(65 + i);
+    if (!ada.has(k)) return k;
+  }
+  for (let i = 27; ; i++) if (!ada.has('T' + i)) return 'T' + i;
+}
+
+export async function tambahToko(q, tx, nama) {
+  const n = String(nama ?? '').trim();
+  if (!n || n.length > 60) throw bad('Nama toko wajib diisi (maks 60 huruf).');
+  const rows = await q('SELECT kode, nama, urutan FROM toko');
+  if (rows.some((r) => r.nama.toLowerCase() === n.toLowerCase())) throw bad('Nama toko itu sudah dipakai.');
+  const kode = kodeBerikut(new Set(rows.map((r) => r.kode)));
+  const urutan = Math.max(0, ...rows.map((r) => Number(r.urutan))) + 1;
+  await tx([
+    ['INSERT INTO toko (kode, nama, aktif, urutan) VALUES ($1, $2, true, $3)', [kode, n, urutan]],
+    ["INSERT INTO master_log (aksi, detail) VALUES ('tambah_toko', $1::jsonb)", [JSON.stringify({ kode, nama: n })]],
+  ]);
+  return { ok: true, kode, nama: n };
+}
+
+// Ubah nama dan/atau arsipkan/aktifkan toko. Toko yang masih punya stok tidak bisa diarsipkan.
+export async function ubahToko(q, tx, kode, { nama, aktif } = {}) {
+  const rows = await q('SELECT kode, nama, aktif FROM toko');
+  const cur = rows.find((r) => r.kode === kode);
+  if (!cur) throw bad('Toko tidak ditemukan.', 404);
+  const stmts = [];
+  if (nama !== undefined) {
+    const n = String(nama).trim();
+    if (!n || n.length > 60) throw bad('Nama toko wajib diisi (maks 60 huruf).');
+    if (rows.some((r) => r.kode !== kode && r.nama.toLowerCase() === n.toLowerCase())) throw bad('Nama toko itu sudah dipakai.');
+    stmts.push(['UPDATE toko SET nama = $2 WHERE kode = $1', [kode, n]]);
+  }
+  if (aktif !== undefined && Boolean(aktif) !== cur.aktif) {
+    if (!aktif) {
+      if (rows.filter((r) => r.aktif && r.kode !== kode).length === 0) throw bad('Minimal harus ada satu toko aktif.');
+      const [{ sisa }] = await q('SELECT COALESCE(SUM(ABS(qty)), 0) AS sisa FROM stok WHERE toko_kode = $1', [kode]);
+      if (Number(sisa) > 0) throw bad(`Toko ${cur.nama} masih punya stok. Pindahkan atau kosongkan dulu sebelum diarsipkan.`);
+    }
+    stmts.push(['UPDATE toko SET aktif = $2 WHERE kode = $1', [kode, Boolean(aktif)]]);
+  }
+  if (!stmts.length) return { ok: true };
+  stmts.push(["INSERT INTO master_log (aksi, detail) VALUES ('ubah_toko', $1::jsonb)", [JSON.stringify({ kode, dari: cur.nama, nama: nama ?? cur.nama, aktif: aktif ?? cur.aktif })]]);
+  await tx(stmts);
+  return { ok: true };
+}
+
 // Kosongkan semua data transaksi dan produk (dipakai hanya untuk database simulasi).
 // Tabel toko dan versi skema tetap; nomor id mulai lagi dari 1.
 export async function kosongkanData(tx) {

@@ -17,7 +17,7 @@ export type Halaman = {
   ocr: { width: number; height: number; text: string; lines: BarisOcr[] } | null;
   gt: { text: string; abaikan: boolean; dup?: boolean; gabung?: boolean }[];
 };
-export type Row = { teks: string; nama: string; qty: string; harga: string; peringatan?: string; saranHarga?: string; saranQty?: string; diskon?: string };
+export type Row = { teks: string; nama: string; qty: string; harga: string; peringatan?: string; saranHarga?: string; saranQty?: string; diskon?: string; alokasi?: Record<string, string> };
 export type Editor = {
   mode: 'baru' | 'edit'; recId: number | null; rows: Row[]; supplier: string; tanggal: string; toko: Toko;
   totalNota: string; alasan: string; fotoUrls?: string[];
@@ -197,7 +197,7 @@ export const useNota = create<State>((set, get) => ({
   bukaEdit: (rec) => set({
     editor: {
       mode: 'edit', recId: rec.id,
-      rows: rec.items.map((it) => ({ teks: it.teks ?? it.nama, nama: it.nama, qty: String(it.qty), harga: String(it.harga) })),
+      rows: rec.items.map((it) => ({ teks: it.teks ?? it.nama, nama: it.nama, qty: String(it.qty), harga: String(it.harga), ...(it.alokasi ? { alokasi: Object.fromEntries(Object.entries(it.alokasi).map(([k, v]) => [k, String(v)])) } : {}) })),
       supplier: rec.supplier, tanggal: rec.tanggal, toko: rec.tokoSimpan,
       totalNota: rec.totalNota == null ? '' : String(rec.totalNota), alasan: '', fotoUrls: fotoDari(rec),
     },

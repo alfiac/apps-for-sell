@@ -1,7 +1,7 @@
 import { normKey, validatePayload, validateEditPayload, validateOpnamePayload, validatePindahPayload, validateKeluarPayload, validateBatasPayload, validateBatalPayload } from '../core.js';
 import { savePembelian, getState, editPembelian, saveOpname, getRevisi, getLaporan, savePindah, saveKeluar, getKartuStok, setBatas, batalkanPembelian } from './repo.js';
 import { json, checkToken, serverError } from './http.js';
-import { makeMasterToken, verifyMasterToken, checkPassword, listTable, mergeProduk, setAktif, kosongkanData, TABLES } from './master.js';
+import { makeMasterToken, verifyMasterToken, checkPassword, listTable, mergeProduk, setAktif, kosongkanData, tambahToko, ubahToko, TABLES } from './master.js';
 
 const MAX_FOTO_BYTES = 4 * 1024 * 1024; // batas body fungsi Vercel ~4.5 MB
 const FOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -55,6 +55,19 @@ export function makeHandlers(deps) {
     }
   }
 
+  // Semua kode toko di payload harus toko yang ada dan masih aktif (master toko).
+  async function cekToko(value) {
+    const kodes = new Set();
+    for (const k of ['tokoSimpan', 'tokoKode', 'dari', 'ke']) if (value[k]) kodes.add(value[k]);
+    for (const it of value.items ?? []) for (const k of Object.keys(it.alokasi ?? {})) kodes.add(k);
+    for (const k of Object.keys(value.min ?? {})) kodes.add(k);
+    if (!kodes.size) return null;
+    const rows = await (await db())('SELECT kode FROM toko WHERE aktif AND kode = ANY($1::text[])', [[...kodes]]);
+    const ada = new Set(rows.map((r) => r.kode));
+    const hilang = [...kodes].filter((k) => !ada.has(k));
+    return hilang.length ? json({ error: `Toko tidak dikenal atau sudah diarsipkan: ${hilang.join(', ')}.` }, 400) : null;
+  }
+
   async function postPembelian(request) {
     const denied = checkToken(request, env);
     if (denied) return denied;
@@ -66,6 +79,7 @@ export function makeHandlers(deps) {
     }
     const v = validatePayload(body);
     if (!v.ok) return json({ error: v.error }, 400);
+    { const tolak = await cekToko(v.value).catch(() => null); if (tolak) return tolak; }
     try {
       const r = await savePembelian((await db()), v.value);
       return json(r, r.duplikat ? 200 : 201);
@@ -112,6 +126,7 @@ export function makeHandlers(deps) {
     if (body === undefined) return json({ error: 'Body harus JSON.' }, 400);
     const v = validateEditPayload(body);
     if (!v.ok) return json({ error: v.error }, 400);
+    { const tolak = await cekToko(v.value).catch(() => null); if (tolak) return tolak; }
     try {
       const r = await editPembelian((await db()), v.value);
       if (r.notFound) return json({ error: 'Pembelian tidak ditemukan di server.' }, 404);
@@ -128,6 +143,7 @@ export function makeHandlers(deps) {
     if (body === undefined) return json({ error: 'Body harus JSON.' }, 400);
     const v = validateOpnamePayload(body);
     if (!v.ok) return json({ error: v.error }, 400);
+    { const tolak = await cekToko(v.value).catch(() => null); if (tolak) return tolak; }
     try {
       const r = await saveOpname((await db()), v.value);
       return json(r, r.duplikat ? 200 : 201);
@@ -156,6 +172,7 @@ export function makeHandlers(deps) {
     if (body === undefined) return json({ error: 'Body harus JSON.' }, 400);
     const v = validatePindahPayload(body);
     if (!v.ok) return json({ error: v.error }, 400);
+    { const tolak = await cekToko(v.value).catch(() => null); if (tolak) return tolak; }
     try {
       const r = await savePindah(await db(), v.value);
       if (r.notFound) return json({ error: 'Produk belum ada di server.' }, 400);
@@ -173,6 +190,7 @@ export function makeHandlers(deps) {
     if (body === undefined) return json({ error: 'Body harus JSON.' }, 400);
     const v = validateKeluarPayload(body);
     if (!v.ok) return json({ error: v.error }, 400);
+    { const tolak = await cekToko(v.value).catch(() => null); if (tolak) return tolak; }
     try {
       const r = await saveKeluar(await db(), v.value);
       if (r.notFound) return json({ error: 'Produk belum ada di server.' }, 400);
@@ -336,6 +354,8 @@ export function makeHandlers(deps) {
       if (body.aksi === 'gabung') return json(await mergeProduk(await db(), await tx(), body.dari, body.ke));
       if (body.aksi === 'arsip') return json(await setAktif(await db(), await tx(), body.id, false));
       if (body.aksi === 'aktifkan') return json(await setAktif(await db(), await tx(), body.id, true));
+      if (body.aksi === 'tambah_toko') return json(await tambahToko(await db(), await tx(), body.nama), 201);
+      if (body.aksi === 'ubah_toko') return json(await ubahToko(await db(), await tx(), body.kode, { nama: body.nama, aktif: body.aktif }));
       if (body.aksi === 'kosongkan') {
         // hanya untuk database simulasi; database utama tidak bisa dikosongkan dari aplikasi
         if (!deps.simulasi) return json({ error: 'Kosongkan data hanya tersedia di mode simulasi.' }, 403);

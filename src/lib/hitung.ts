@@ -7,7 +7,7 @@ export type CaraNilai = 'terakhir' | 'rata';
 export const getCaraNilai = (): CaraNilai => { try { return (localStorage.getItem('kulak-cara-nilai') as CaraNilai) || 'terakhir'; } catch { return 'terakhir'; } };
 export const setCaraNilai = (c: CaraNilai) => { try { localStorage.setItem('kulak-cara-nilai', c); } catch { /* abaikan */ } };
 
-export type Nilai = { A: number; B: number; total: number; tanpaHarga: number; produk: { produkId: number; nama: string; harga: number; nilai: number }[] };
+export type Nilai = { A: number; B: number; perToko: Record<string, number>; total: number; tanpaHarga: number; produk: { produkId: number; nama: string; harga: number; nilai: number }[] };
 export type Kulak = { produkId: number; nama: string; toko: Toko; stok: number; min: number; kurang: number };
 
 // harga dari riwayat di HP, dipakai bila server belum punya harga (produk baru yang belum tersinkron)

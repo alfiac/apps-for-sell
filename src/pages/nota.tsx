@@ -15,6 +15,7 @@ import { bacaBatasNaik } from '@/lib/tampilan';
 import { useNota, type Row } from '@/lib/nota';
 import { produkAktif, useKulak, type InputNota, type Item, type Toko } from '@/lib/store';
 import { angka, cn, hariIni, rupiah } from '@/lib/utils';
+import { useToko } from '@/lib/toko';
 
 type Ubah = { dari: number; persen: number } | null;
 type CekHarga = {
@@ -37,7 +38,8 @@ const tombolSaran = 'rounded-full border border-[var(--accent)] px-2 py-0.5 text
 
 const rowToItem = (row: Row): Item => {
   const nama = String(row.nama).trim();
-  return { nama, teks: String(row.teks ?? '').trim() || nama, qty: parseAngka(row.qty, { desimal: true }), harga: parseAngka(row.harga) };
+  const alokasi = row.alokasi ? Object.fromEntries(Object.entries(row.alokasi).map(([k, v]) => [k, parseAngka(v, { desimal: true })]).filter(([, n]) => Number(n) > 0)) as Record<string, number> : null;
+  return { nama, teks: String(row.teks ?? '').trim() || nama, qty: parseAngka(row.qty, { desimal: true }), harga: parseAngka(row.harga), alokasi: alokasi && Object.keys(alokasi).length ? alokasi : null };
 };
 
 export default function Nota() {
@@ -48,6 +50,7 @@ export default function Nota() {
   })));
   const { editor, halaman, setEditor, setRow, tambahRow, hapusRow } = nota;
   const db = useKulak((s) => s.db);
+  const tk = useToko();
   const recId = editor?.mode === 'edit' ? editor.recId : null;
   const batasNaik = useMemo(() => bacaBatasNaik(), []);
   // Dihitung sekali per perubahan db, bukan per baris per ketikan
@@ -78,6 +81,9 @@ export default function Nota() {
   }
 
   const isEdit = editor.mode === 'edit';
+  // toko utama nota: bila toko yang dipilih sudah diarsipkan, pakai toko aktif pertama
+  const tokoPakai = tk.aktif.some((x) => x.kode === editor.toko) || (isEdit && tk.semua.some((x) => x.kode === editor.toko)) ? editor.toko : (tk.aktif[0]?.kode ?? editor.toko);
+  const tokoOpsi = isEdit && !tk.aktif.some((x) => x.kode === tokoPakai) ? [...tk.opsi, { value: tokoPakai, label: `${tk.nama(tokoPakai)} (arsip)` }] : tk.opsi;
   const rec = isEdit ? db.pembelian.find((r) => r.id === editor.recId) : null;
   const s = summarizeRows(editor.rows, editor.totalNota) as { total: number; selisih: number | null; errors: number; totalNota: number | null };
   const kosong = editor.rows.length === 0;
@@ -110,12 +116,12 @@ export default function Nota() {
     setMsg('');
     if (s.errors > 0 || kosong) return;
     const items = editor!.rows.map(rowToItem);
-    const input: InputNota = { tanggal: editor!.tanggal || hariIni(), supplier: editor!.supplier, tokoSimpan: editor!.toko, items };
+    const input: InputNota = { tanggal: editor!.tanggal || hariIni(), supplier: editor!.supplier, tokoSimpan: tokoPakai, items };
     const jalankan = () => {
       try {
         if (!isEdit) {
           const r = simpanPembelian(input, { totalNota: s.totalNota, rawText: nota.notaLines().join('\n'), ...nota.dataFoto() });
-          toast.success(`Tersimpan: ${r.items.length} item ke Toko ${r.tokoSimpan}.`);
+          toast.success(`Tersimpan: ${r.items.length} item.`);
         } else {
           const alasan = editor!.alasan.trim();
           if (!alasan) throw new Error('Isi alasan edit dulu.');
@@ -140,7 +146,7 @@ export default function Nota() {
   return (
     <PageLayout title={isEdit ? 'Edit pembelian' : 'Cek nota'} back={isEdit ? '/stok' : '/catat'} bantuan="nota">
       {isEdit ? (
-        <p className="rounded-xl bg-[var(--warning)] px-3 py-2 text-sm">{rec ? `Mengedit pembelian ${rec.tanggal} · ${rec.supplier || '-'} · Toko ${rec.tokoSimpan}` : 'Mengedit pembelian'}</p>
+        <p className="rounded-xl bg-[var(--warning)] px-3 py-2 text-sm">{rec ? `Mengedit pembelian ${rec.tanggal} · ${rec.supplier || '-'} · ${tk.nama(rec.tokoSimpan)}` : 'Mengedit pembelian'}</p>
       ) : null}
 
       <details className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 text-sm">
@@ -157,7 +163,7 @@ export default function Nota() {
             <Input list="supplier-list" value={editor.supplier} onChange={(e) => setEditor({ supplier: e.target.value })} autoComplete="off" />
           </Field>
           <Field label="Tanggal nota"><Input type="date" value={editor.tanggal} onChange={(e) => setEditor({ tanggal: e.target.value })} /></Field>
-          <Field label="Simpan ke"><Seg<Toko> label="Toko simpan" value={editor.toko} onChange={(toko) => setEditor({ toko })} options={[{ value: 'A', label: 'Toko A' }, { value: 'B', label: 'Toko B' }]} /></Field>
+          <Field label={tk.aktif.length > 1 ? 'Simpan ke (toko utama nota)' : 'Simpan ke'}><Seg<Toko> label="Toko simpan" value={tokoPakai} onChange={(toko) => setEditor({ toko })} options={tokoOpsi} /></Field>
           <Field label="Total di nota (boleh kosong)"><Input inputMode="numeric" value={editor.totalNota} onChange={(e) => setEditor({ totalNota: e.target.value })} /></Field>
         </div>
         <datalist id="supplier-list">{db.supplier.map((x) => <option key={x} value={x} />)}</datalist>
@@ -209,7 +215,24 @@ export default function Nota() {
                   {!first && !c.salahBaca && !c.naik && !c.turun && c.terakhir != null && c.terakhir !== parseAngka(row.harga) ? <Chip>terakhir {angka(c.terakhir)}</Chip> : null}
                   {!first && c.termurah && c.termurah.harga < parseAngka(row.harga) ? <Chip>termurah {angka(c.termurah.harga)}{c.termurah.supplier ? ` di ${c.termurah.supplier}` : ''}</Chip> : null}
                   {row.diskon && !row.peringatan ? <Chip>diskon {angka(Number(row.diskon))} di nota</Chip> : null}
+                  {tk.aktif.length > 1 ? (
+                    <button type="button" className={tombolSaran} onClick={() => {
+                      setRow(i, { alokasi: row.alokasi ? undefined : { [tokoPakai]: row.qty } });
+                    }}>{row.alokasi ? `dibagi: ${Object.entries(row.alokasi).filter(([, v]) => Number(v) > 0).map(([k, v]) => `${tk.nama(k)} ${v}`).join(' · ')} (batalkan)` : 'bagi / pindah toko'}</button>
+                  ) : null}
                 </div>
+                {row.alokasi ? (
+                  <div className="ml-7 flex flex-wrap items-end gap-2 rounded-xl bg-[var(--background)] p-2">
+                    {tk.aktif.map((x) => (
+                      <label key={x.kode} className="flex flex-col text-xs text-[var(--muted)]">
+                        {x.nama}
+                        <Input inputMode="decimal" className="w-20" aria-label={`Qty ${x.nama} baris ${i + 1}`} value={row.alokasi?.[x.kode] ?? ''} placeholder="0"
+                          onChange={(e) => setRow(i, { alokasi: { ...row.alokasi, [x.kode]: e.target.value } })} />
+                      </label>
+                    ))}
+                    <span className="pb-2 text-xs text-[var(--muted)]">Jumlah harus {row.qty || '…'}</span>
+                  </div>
+                ) : null}
               </li>
             );
           })}

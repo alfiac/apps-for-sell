@@ -10,6 +10,7 @@ import { rekapPengeluaran, rentangPeriode } from '@/legacy/core.js';
 import { api, getMode } from '@/lib/api';
 import { useKulak, type Pembelian } from '@/lib/store';
 import { angka, csvSel, hariIni, rupiah, unduh } from '@/lib/utils';
+import { useToko } from '@/lib/toko';
 
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const tglPendek = (s: string) => `${Number(s.slice(8, 10))} ${BULAN[Number(s.slice(5, 7)) - 1]}`;
@@ -18,12 +19,13 @@ type Periode = '7-hari' | 'bulan-ini' | 'bulan-lalu' | '3-bulan' | 'tahun-ini' |
 
 type Rekap = {
   dari: string | null; sampai: string | null; total: number; jumlahNota: number; rataPerNota: number;
-  perHari: { tanggal: string; total: number }[]; perBulan: { bulan: string; total: number }[]; perToko: { A: number; B: number };
+  perHari: { tanggal: string; total: number }[]; perBulan: { bulan: string; total: number }[]; perToko: Record<string, number>;
   perSupplier: { nama: string; nota: number; total: number }[]; produkTerbesar: { nama: string; qty: number; total: number }[];
   perubahanHarga: { nama: string; awal: number; akhir: number; selisih: number; persen: number }[];
 };
 
 export default function Laporan() {
+  const tk = useToko();
   const [periode, setPeriode] = useState<Periode>('bulan-ini');
   const lokal = useKulak((s) => s.db.pembelian);
   const { dari, sampai } = rentangPeriode(periode, hariIni()) as { dari: string | null; sampai: string | null };
@@ -57,7 +59,7 @@ export default function Laporan() {
   const perHari = r && r.dari && r.perBulan.length <= 2;
   const seri = !r ? [] : perHari ? r.perHari.map((x) => ({ label: tglPendek(x.tanggal), nilai: x.total })) : r.perBulan.map((x) => ({ label: blnPendek(`${x.bulan}-01`), nilai: x.total }));
   const max = Math.max(1, ...seri.map((x) => x.nilai));
-  const totalToko = r ? r.perToko.A + r.perToko.B || 1 : 1;
+  const totalToko = r ? Object.values(r.perToko).reduce((a, b) => a + b, 0) || 1 : 1;
 
   return (
     <PageLayout title="Laporan pengeluaran" bantuan="laporan" actions={<Button size="sm" variant="outline" onClick={csv} disabled={!data}><Download className="size-4" /> CSV</Button>}>
@@ -84,13 +86,13 @@ export default function Laporan() {
             ) : <p className="text-sm text-[var(--muted)]">Belum ada belanja di periode ini.</p>}
           </Card>
           <Card title="Per toko">
-            {(['A', 'B'] as const).map((t) => (
+            {tk.semua.filter((t) => t.aktif || r.perToko[t.kode]).map((t0) => { const t = t0.kode; return (
               <div key={t} className="flex items-center gap-3 py-1 text-sm">
-                <span className="w-14">Toko {t}</span>
-                <span className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--border)]"><span className="block h-full bg-[var(--accent)]" style={{ width: `${(r.perToko[t] / totalToko) * 100}%` }} /></span>
-                <b className="w-32 text-right tabular-nums">{rupiah(r.perToko[t])}</b>
+                <span className="w-24 truncate">{t0.nama}</span>
+                <span className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--border)]"><span className="block h-full bg-[var(--accent)]" style={{ width: `${((r.perToko[t] ?? 0) / totalToko) * 100}%` }} /></span>
+                <b className="w-32 text-right tabular-nums">{rupiah(r.perToko[t] ?? 0)}</b>
               </div>
-            ))}
+            ); })}
           </Card>
           <Card title="Per supplier">
             <DataTable kolom={[{ key: 'nama', label: 'Supplier' }, { key: 'nota', label: 'Nota', angka: true }, { key: 'total', label: 'Total', angka: true, render: (x) => rupiah(Number(x.total)) }]} rows={r.perSupplier} />

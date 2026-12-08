@@ -202,3 +202,11 @@ CREATE TABLE IF NOT EXISTS stok_keluar (
 );
 CREATE INDEX IF NOT EXISTS stok_keluar_waktu_idx ON stok_keluar (dibuat_pada DESC);
 CREATE INDEX IF NOT EXISTS stok_keluar_produk_idx ON stok_keluar (produk_id);
+
+-- ---------- v0.13: master toko (tambah toko, ubah nama, arsip) dan alokasi barang per toko ----------
+ALTER TABLE toko DROP CONSTRAINT IF EXISTS toko_kode_check;
+ALTER TABLE toko ADD COLUMN IF NOT EXISTS aktif boolean NOT NULL DEFAULT true;
+ALTER TABLE toko ADD COLUMN IF NOT EXISTS urutan int NOT NULL DEFAULT 0;
+UPDATE toko SET urutan = CASE kode WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE urutan END WHERE urutan = 0;
+-- Pembagian qty satu barang ke beberapa toko: { "A": 6, "B": 4 }. NULL = semua ke pembelian.toko_kode.
+ALTER TABLE pembelian_item ADD COLUMN IF NOT EXISTS alokasi jsonb;

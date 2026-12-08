@@ -93,7 +93,7 @@ test('payload dari perangkat (buildPayload) lolos validasi server', () => {
 });
 
 test('validasi menolak data buruk', () => {
-  assert.equal(validatePayload({ ...payload(), tokoSimpan: 'C' }).ok, false);
+  assert.equal(validatePayload({ ...payload(), tokoSimpan: 'toko salah!' }).ok, false);
   assert.equal(validatePayload({ ...payload(), tanggal: '04-12-2026' }).ok, false);
   assert.equal(validatePayload({ ...payload(), items: [{ nama: 'X', qty: 0, harga: 1 }] }).ok, false);
   assert.equal(validatePayload({ ...payload(), fotoUrl: 'javascript:alert(1)' }).ok, false);

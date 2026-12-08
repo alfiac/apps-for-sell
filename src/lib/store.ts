@@ -3,7 +3,7 @@
 // - setiap aksi mengubah db lokal dulu, masuk antrean, lalu sinkron (sync.js lama) bila online
 import { create } from 'zustand';
 import {
-  emptyDb, ensureStok, normKey, applyPurchase, applyEdit, applyOpname, applyPindah, applyKeluar, applyBatal,
+  emptyDb, ensureStok, setDaftarToko, normKey, applyPurchase, applyEdit, applyOpname, applyPindah, applyKeluar, applyBatal,
   buildPayload, buildEditPayload, buildOpnamePayload, buildPindahPayload, buildKeluarPayload, buildBatasPayload, buildBatalPayload,
 } from '@/legacy/core.js';
 import { syncNow } from '@/legacy/sync.js';
@@ -12,9 +12,10 @@ import { getToken, kunciData, modeHeaders } from '@/lib/api';
 import { hariIni, idBaru } from '@/lib/utils';
 import { salinDb } from '@/lib/salin-db.js';
 
-export type Toko = 'A' | 'B';
+export type Toko = string;
 export type Sebab = 'rusak' | 'hilang' | 'lainnya';
-export type Item = { produkId?: number; nama: string; teks?: string; qty: number; harga: number };
+export type Alokasi = Record<string, number>;
+export type Item = { produkId?: number; nama: string; teks?: string; qty: number; harga: number; alokasi?: Alokasi | null };
 export type Pembelian = {
   id: number; clientId: string | null; tanggal: string; supplier: string; tokoSimpan: Toko; total: number;
   totalNota: number | null; fotoUrls?: string[]; fotoUrl?: string | null; revisi?: number; lokal?: boolean; items: Item[];
@@ -23,11 +24,12 @@ export type Produk = { id: number; nama: string; key: string; aktif?: boolean };
 export type Outbox = Record<string, unknown> & { type?: string; clientId: string; error?: string };
 export type Db = {
   produk: Record<number, Produk>;
-  stok: Record<number, { A: number; B: number }>;
+  stok: Record<number, Record<string, number>>;
+  toko?: { kode: string; nama: string; aktif: boolean }[];
   pembelian: Pembelian[];
   opname: { nama: string; tokoKode: Toko; sebelum: number; sesudah: number; alasan: string; waktu?: string }[];
   alias: Record<string, string>;
-  batas: Record<number, { A: number | null; B: number | null }>;
+  batas: Record<number, Record<string, number | null>>;
   harga: Record<number, { terakhir: number | null; rata: number | null }>;
   supplier: string[];
   outbox: Outbox[];
@@ -50,6 +52,7 @@ function muat(): Db {
     db.batas ??= {};
     db.harga ??= {};
     db.supplier ??= [];
+    if (db.toko?.length) setDaftarToko(db.toko.filter((t: { aktif: boolean }) => t.aktif).map((t: { kode: string }) => t.kode));
     return db;
   } catch {
     return { ...emptyDb(), outbox: [], opname: [], alias: {}, batas: {}, harga: {}, supplier: [] } as Db;
@@ -68,9 +71,9 @@ type State = {
   simpanEdit: (rec: Pembelian, input: InputNota, alasan: string, totalNota: number | null) => void;
   batalkan: (rec: Pembelian, alasan: string) => Promise<void>;
   opname: (produkId: number, toko: Toko, qtyBaru: number, alasan: string) => void;
-  pindah: (produkId: number, dari: Toko, qty: number, alasan: string) => void;
+  pindah: (produkId: number, dari: Toko, ke: Toko, qty: number, alasan: string) => void;
   keluar: (produkId: number, toko: Toko, qty: number, sebab: Sebab, alasan: string) => void;
-  setBatas: (produkId: number, minA: number | null, minB: number | null) => void;
+  setBatas: (produkId: number, min: Record<string, number | null>) => void;
   kosongkanLokal: () => void;
 };
 
@@ -144,7 +147,7 @@ export const useKulak = create<State>((set, get) => {
         db.outbox.push(buildPayload({ ...input, clientId, totalNota, rawText, fotoIds, ocr, ocrGt }));
         learnAlias(db, input.items);
       });
-      set({ status: { state: 'busy', text: `Tersimpan di perangkat: ${rec.items.length} item ke Toko ${rec.tokoSimpan}.` } });
+      set({ status: { state: 'busy', text: `Tersimpan di perangkat: ${rec.items.length} item tersimpan.` } });
       void get().runSync();
       return rec;
     },
@@ -192,7 +195,7 @@ export const useKulak = create<State>((set, get) => {
         const q = queued as Record<string, unknown>;
         for (const id of (q.fotoIds as string[]) ?? (q.fotoId ? [q.fotoId as string] : [])) await fotoDel(id).catch(() => {});
       }
-      set({ status: { state: 'busy', text: `Pembelian ${rec.tanggal} dibatalkan, stok Toko ${rec.tokoSimpan} dikembalikan.` } });
+      set({ status: { state: 'busy', text: `Pembelian ${rec.tanggal} dibatalkan, stok dikembalikan.` } });
       void get().runSync();
     },
 
@@ -206,8 +209,7 @@ export const useKulak = create<State>((set, get) => {
       void get().runSync();
     },
 
-    pindah: (produkId, dari, qty, alasan) => {
-      const ke: Toko = dari === 'A' ? 'B' : 'A';
+    pindah: (produkId, dari, ke, qty, alasan) => {
       ubah((db) => {
         const p = db.produk[produkId];
         applyPindah(db, produkId, dari, ke, qty);
@@ -225,10 +227,10 @@ export const useKulak = create<State>((set, get) => {
       void get().runSync();
     },
 
-    setBatas: (produkId, minA, minB) => {
+    setBatas: (produkId, min) => {
       ubah((db) => {
-        db.batas[produkId] = { A: minA, B: minB };
-        db.outbox.push(buildBatasPayload({ clientId: idBaru(), nama: db.produk[produkId].nama, minA, minB }));
+        db.batas[produkId] = { ...db.batas[produkId], ...min };
+        db.outbox.push(buildBatasPayload({ clientId: idBaru(), nama: db.produk[produkId].nama, min }));
       });
       void get().runSync();
     },
@@ -245,5 +247,5 @@ export const useKulak = create<State>((set, get) => {
 // Hook bantu
 export const produkAktif = (db: Db) => Object.values(db.produk).filter((p) => p.aktif !== false);
 export const fotoDari = (rec: Pembelian) => (rec.fotoUrls?.length ? rec.fotoUrls : rec.fotoUrl ? [rec.fotoUrl] : []);
-export const stokDari = (db: Db, id: number) => ensureStok(db, id) as { A: number; B: number };
+export const stokDari = (db: Db, id: number) => ensureStok(db, id) as Record<string, number>;
 export { hariIni };

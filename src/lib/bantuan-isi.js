@@ -6,7 +6,7 @@ export const BANTUAN = {
     langkah: [
       'Ketuk <b>Foto nota belanja</b>, lalu potret nota atau pilih gambarnya.',
       'Cek tulisan yang terbaca. Betulkan bila ada yang salah.',
-      'Pilih simpan ke <b>Toko A</b> atau <b>Toko B</b>, lalu tekan <b>Simpan</b>.',
+      'Pilih toko utama nota. Barang yang dibagi ke beberapa toko, atau dipindah ke toko lain, diatur dengan tombol <b>bagi / pindah toko</b> di barisnya (jumlah semua toko harus sama dengan qty). Lalu tekan <b>Simpan</b>.',
       'Lihat hasilnya di <b>Stok & riwayat</b> dan <b>Laporan pengeluaran</b>.',
     ],
     tips: [

@@ -28,8 +28,9 @@ export const toko = pgTable(
   {
     kode: text('kode').primaryKey(),
     nama: text('nama').notNull(),
+    aktif: boolean('aktif').notNull().default(true),
+    urutan: integer('urutan').notNull().default(0),
   },
-  (t) => [check('toko_kode_check', sql`${t.kode} IN ('A', 'B')`)],
 );
 
 export const produk = pgTable('produk', {
@@ -95,6 +96,7 @@ export const pembelianItem = pgTable(
     qty: qty('qty').notNull(),
     harga: uang('harga').notNull(),
     teksNota: text('teks_nota'),
+    alokasi: jsonb('alokasi'),
   },
   (t) => [
     check('pembelian_item_qty_check', sql`${t.qty} > 0`),

@@ -1,6 +1,35 @@
 // Logika inti (tanpa DOM) — mudah diuji dengan `node --test`.
 
+// Daftar kode toko. Diisi ulang dari server lewat setDaftarToko (master toko); isi awal A dan B.
 export const TOKO_KODE = ['A', 'B'];
+export function setDaftarToko(kodes) {
+  const baru = [...new Set((kodes ?? []).map(String).filter(Boolean))];
+  if (baru.length) TOKO_KODE.splice(0, TOKO_KODE.length, ...baru);
+}
+// Kode toko di payload: bentuknya saja yang dicek; keberadaan toko dicek server lewat kunci asing.
+export const kodeTokoValid = (k) => typeof k === 'string' && /^[A-Za-z0-9_-]{1,10}$/.test(k);
+
+// Alokasi qty satu barang ke beberapa toko: { A: 6, B: 4 }. Total harus sama dengan qty barang.
+// null/kosong = semua ke toko utama. Mengembalikan objek bersih, atau null bila semua ke toko utama.
+export function rapikanAlokasi(alokasi, qty, tokoUtama) {
+  if (alokasi == null) return null;
+  if (typeof alokasi !== 'object' || Array.isArray(alokasi)) throw new Error('Alokasi tidak valid.');
+  const out = {};
+  let jumlah = 0;
+  for (const [kode, v] of Object.entries(alokasi)) {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0) throw new Error('Qty alokasi harus 0 atau lebih.');
+    if (n === 0) continue;
+    out[kode] = n;
+    jumlah += n;
+  }
+  if (Math.abs(jumlah - qty) > 0.0005) throw new Error(`Pembagian toko berjumlah ${jumlah}, harus ${qty}.`);
+  const kunci = Object.keys(out);
+  if (kunci.length === 1 && kunci[0] === tokoUtama) return null;
+  return out;
+}
+// Pecah qty barang per toko (alokasi, atau semua ke toko utama).
+export const bagiToko = (it, tokoUtama) => it.alokasi && Object.keys(it.alokasi).length ? it.alokasi : { [tokoUtama]: it.qty };
 
 // ---------- Parser baris nota ----------
 // Format yang dikenali (huruf besar/kecil bebas):
@@ -218,7 +247,7 @@ export function findOrCreateProduk(db, nama) {
 // Terapkan satu pembelian: buat produk jika belum ada, tambah stok di toko yang dipilih.
 // Mengembalikan record pembelian. Melempar error jika data tidak valid (db tidak berubah).
 export function applyPurchase(db, { tanggal, supplier, tokoSimpan, items }) {
-  if (!TOKO_KODE.includes(tokoSimpan)) throw new Error('Pilih toko A atau toko B.');
+  if (!TOKO_KODE.includes(tokoSimpan)) throw new Error('Pilih toko yang masih aktif.');
   if (!Array.isArray(items) || items.length === 0) throw new Error('Tidak ada item untuk disimpan.');
 
   const bad = items.find((it) => it.error || !it.nama || !(it.qty > 0) || !(it.harga >= 0));
@@ -231,8 +260,9 @@ export function applyPurchase(db, { tanggal, supplier, tokoSimpan, items }) {
 
   for (const it of items) {
     const produk = findOrCreateProduk(db, it.nama);
-    db.stok[produk.id][tokoSimpan] += it.qty;
-    recItems.push({ produkId: produk.id, nama: produk.nama, qty: it.qty, harga: it.harga });
+    const alokasi = rapikanAlokasi(it.alokasi, it.qty, tokoSimpan);
+    for (const [k, n] of Object.entries(bagiToko({ qty: it.qty, alokasi }, tokoSimpan))) db.stok[produk.id][k] = (db.stok[produk.id][k] ?? 0) + n;
+    recItems.push({ produkId: produk.id, nama: produk.nama, qty: it.qty, harga: it.harga, alokasi });
     total += it.qty * it.harga;
   }
 
@@ -249,7 +279,7 @@ export function applyPurchase(db, { tanggal, supplier, tokoSimpan, items }) {
 }
 
 function checkItems(tokoSimpan, items) {
-  if (!TOKO_KODE.includes(tokoSimpan)) throw new Error('Pilih toko A atau toko B.');
+  if (!TOKO_KODE.includes(tokoSimpan)) throw new Error('Pilih toko yang masih aktif.');
   if (!Array.isArray(items) || items.length === 0) throw new Error('Tidak ada item untuk disimpan.');
   const bad = items.find((it) => it.error || !it.nama || !(it.qty > 0) || !(it.harga >= 0));
   if (bad) throw new Error(`Ada baris tidak valid: "${bad.raw ?? bad.nama}" — ${bad.error ?? 'periksa data'}`);
@@ -260,14 +290,15 @@ export function applyEdit(db, rec, { tanggal, supplier, tokoSimpan, items }) {
   checkItems(tokoSimpan, items);
   for (const it of rec.items) {
     ensureStok(db, it.produkId);
-    db.stok[it.produkId][rec.tokoSimpan] -= it.qty;
+    for (const [k, n] of Object.entries(bagiToko(it, rec.tokoSimpan))) db.stok[it.produkId][k] = (db.stok[it.produkId][k] ?? 0) - n;
   }
   const recItems = [];
   let total = 0;
   for (const it of items) {
     const produk = findOrCreateProduk(db, it.nama);
-    db.stok[produk.id][tokoSimpan] += it.qty;
-    recItems.push({ produkId: produk.id, nama: produk.nama, qty: it.qty, harga: it.harga });
+    const alokasi = rapikanAlokasi(it.alokasi, it.qty, tokoSimpan);
+    for (const [k, n] of Object.entries(bagiToko({ qty: it.qty, alokasi }, tokoSimpan))) db.stok[produk.id][k] = (db.stok[produk.id][k] ?? 0) + n;
+    recItems.push({ produkId: produk.id, nama: produk.nama, qty: it.qty, harga: it.harga, alokasi });
     total += it.qty * it.harga;
   }
   Object.assign(rec, {
@@ -283,7 +314,7 @@ export function applyEdit(db, rec, { tanggal, supplier, tokoSimpan, items }) {
 
 // Stock opname: set stok satu produk di satu toko ke angka hasil hitung fisik.
 export function applyOpname(db, produkId, tokoKode, qtyBaru) {
-  if (!TOKO_KODE.includes(tokoKode)) throw new Error('Pilih toko A atau toko B.');
+  if (!TOKO_KODE.includes(tokoKode)) throw new Error('Pilih toko yang masih aktif.');
   if (!Number.isFinite(qtyBaru) || qtyBaru < 0) throw new Error('Stok baru harus angka 0 atau lebih.');
   const row = ensureStok(db, produkId);
   const sebelum = row[tokoKode];
@@ -318,11 +349,21 @@ export function validateRow(row) {
   else if (qty <= 0) err.qty = 'Qty harus > 0';
   const harga = parseAngka(row.harga);
   if (!Number.isFinite(harga)) err.harga = 'Harga belum diisi';
+  if (row.alokasi && !err.qty) {
+    const jumlah = Object.values(row.alokasi).reduce((a, v) => a + (parseAngka(v, { desimal: true }) || 0), 0);
+    if (Math.abs(jumlah - qty) > 0.0005) err.qty = `Pembagian toko berjumlah ${jumlah}, harus ${qty}`;
+  }
   return err;
 }
 
 export function rowToItem(row) {
-  return { nama: String(row.nama).trim(), qty: parseAngka(row.qty, { desimal: true }), harga: parseAngka(row.harga) };
+  const item = { nama: String(row.nama).trim(), qty: parseAngka(row.qty, { desimal: true }), harga: parseAngka(row.harga) };
+  if (row.alokasi) {
+    const a = {};
+    for (const [k, v] of Object.entries(row.alokasi)) { const n = parseAngka(v, { desimal: true }); if (n > 0) a[k] = n; }
+    if (Object.keys(a).length) item.alokasi = a;
+  }
+  return item;
 }
 
 // Teks hasil OCR/koreksi -> baris editor. Baris yang tidak terbaca tetap muncul (nama = teks aslinya).
@@ -371,7 +412,7 @@ export function buildPayload({ clientId, tanggal, supplier, tokoSimpan, items, r
     totalNota: totalNota ?? null,
     fotoIds: fotoIds ?? (fotoId ? [fotoId] : []),
     fotoUrls: [],
-    items: items.map((it) => ({ nama: String(it.nama).trim(), teks: String(it.teks ?? it.nama).trim(), qty: it.qty, harga: it.harga })),
+    items: items.map((it) => ({ nama: String(it.nama).trim(), teks: String(it.teks ?? it.nama).trim(), qty: it.qty, harga: it.harga, alokasi: it.alokasi ?? null })),
   };
 }
 
@@ -386,7 +427,7 @@ export function buildEditPayload({ clientId, pembelianId, tanggal, supplier, tok
     tokoSimpan,
     alasan: String(alasan ?? '').trim(),
     totalNota: totalNota ?? null,
-    items: items.map((it) => ({ nama: String(it.nama).trim(), teks: String(it.teks ?? it.nama).trim(), qty: it.qty, harga: it.harga })),
+    items: items.map((it) => ({ nama: String(it.nama).trim(), teks: String(it.teks ?? it.nama).trim(), qty: it.qty, harga: it.harga, alokasi: it.alokasi ?? null })),
   };
 }
 
@@ -402,7 +443,7 @@ function validateCommon(body) {
   const { clientId, tanggal, supplier, tokoSimpan, items, totalNota } = body;
   if (typeof clientId !== 'string' || clientId.length < 8 || clientId.length > 100) return fail('clientId tidak valid.');
   if (typeof tanggal !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) return fail('tanggal harus YYYY-MM-DD.');
-  if (!TOKO_KODE.includes(tokoSimpan)) return fail('tokoSimpan harus A atau B.');
+  if (!kodeTokoValid(tokoSimpan)) return fail('tokoSimpan tidak valid.');
   if (!Array.isArray(items) || items.length === 0 || items.length > 500) return fail('items kosong atau terlalu banyak.');
   if (totalNota != null && !(Number.isFinite(Number(totalNota)) && Number(totalNota) >= 0)) return fail('totalNota tidak valid.');
 
@@ -415,7 +456,12 @@ function validateCommon(body) {
     if (!Number.isFinite(qty) || qty <= 0) return fail(`Item ${i + 1}: qty harus > 0.`);
     if (!Number.isFinite(harga) || harga < 0) return fail(`Item ${i + 1}: harga tidak valid.`);
     const teks = String(it?.teks ?? '').trim().slice(0, 200) || nama;
-    clean.push({ nama, key: normKey(nama), qty, harga, teks, teksKey: normKey(teks) });
+    let alokasi = null;
+    try {
+      alokasi = rapikanAlokasi(it?.alokasi, qty, tokoSimpan);
+      for (const k of Object.keys(alokasi ?? {})) if (!kodeTokoValid(k)) throw new Error('Kode toko alokasi tidak valid.');
+    } catch (e) { return fail(`Item ${i + 1}: ${e.message}`); }
+    clean.push({ nama, key: normKey(nama), qty, harga, teks, teksKey: normKey(teks), alokasi });
   }
   return {
     ok: true,
@@ -470,7 +516,7 @@ export function validateOpnamePayload(body) {
   if (typeof clientId !== 'string' || clientId.length < 8 || clientId.length > 100) return fail('clientId tidak valid.');
   const n = String(nama ?? '').trim();
   if (!n || n.length > 200) return fail('Nama produk tidak valid.');
-  if (!TOKO_KODE.includes(tokoKode)) return fail('tokoKode harus A atau B.');
+  if (!kodeTokoValid(tokoKode)) return fail('tokoKode tidak valid.');
   const q = Number(qtyBaru);
   if (!Number.isFinite(q) || q < 0) return fail('Stok baru harus angka 0 atau lebih.');
   const a = String(alasan ?? '').trim();
@@ -480,14 +526,20 @@ export function validateOpnamePayload(body) {
 
 // Ubah respons GET /api/state menjadi bentuk db lokal (outbox dipertahankan oleh pemanggil).
 export function fromServerState(state) {
+  if (Array.isArray(state.toko)) setDaftarToko(state.toko.filter((t) => t.aktif !== false).map((t) => t.kode));
   const db = emptyDb();
+  db.toko = Array.isArray(state.toko) ? state.toko.map((t) => ({ kode: t.kode, nama: t.nama, aktif: t.aktif !== false })) : [{ kode: 'A', nama: 'Toko A', aktif: true }, { kode: 'B', nama: 'Toko B', aktif: true }];
   let maxId = 0;
   for (const p of state.produk ?? []) {
     const id = Number(p.id);
     db.produk[id] = { id, nama: p.nama, key: normKey(p.nama), aktif: p.aktif !== false };
-    db.stok[id] = { A: Number(p.stok_a ?? 0), B: Number(p.stok_b ?? 0) };
     const angka = (v) => (v == null ? null : Number(v));
-    db.batas[id] = { A: angka(p.min_a), B: angka(p.min_b) };
+    const st = p.stok && typeof p.stok === 'object' ? p.stok : { A: p.stok_a ?? 0, B: p.stok_b ?? 0 };
+    const mn = p.min && typeof p.min === 'object' ? p.min : { A: p.min_a, B: p.min_b };
+    db.stok[id] = {};
+    db.batas[id] = {};
+    for (const k of TOKO_KODE) { db.stok[id][k] = Number(st[k] ?? 0); db.batas[id][k] = angka(mn[k]); }
+    for (const k of Object.keys(st)) if (!(k in db.stok[id])) db.stok[id][k] = Number(st[k]);
     db.harga[id] = { terakhir: angka(p.harga_terakhir), rata: angka(p.harga_rata) };
     maxId = Math.max(maxId, id);
   }
@@ -506,6 +558,7 @@ export function fromServerState(state) {
       revisi: Number(r.jumlah_revisi ?? 0),
       items: (r.items ?? []).map((it) => ({
         produkId: Number(it.produk_id), nama: it.nama, teks: it.teks_nota ?? it.nama, qty: Number(it.qty), harga: Number(it.harga),
+        alokasi: it.alokasi && typeof it.alokasi === 'object' ? Object.fromEntries(Object.entries(it.alokasi).map(([k, v]) => [k, Number(v)])) : null,
       })),
     });
     maxId = Math.max(maxId, id);
@@ -800,7 +853,10 @@ export function rekapPengeluaran(pembelian, dari, sampai) {
     tambah(perHari, p.tanggal, p.total);
     tambah(perBulan, p.tanggal.slice(0, 7), p.total);
     tambah(perSupplier, (p.supplier || '').trim() || '(tanpa nama)', p.total);
-    if (p.toko in perToko) perToko[p.toko] += p.total;
+    for (const it of p.items ?? []) {
+      // pengeluaran per toko mengikuti pembagian barang (alokasi), bukan toko utama nota
+      for (const [k, n] of Object.entries(bagiToko(it, p.toko))) perToko[k] = (perToko[k] ?? 0) + Number(n) * Number(it.harga);
+    }
     for (const it of p.items ?? []) {
       const k = normKey(it.nama);
       const cur = produk.get(k) ?? { nama: it.nama, total: 0, qty: 0, harga: [] };
@@ -885,7 +941,7 @@ export function validatePindahPayload(body) {
   if (typeof clientId !== 'string' || clientId.length < 8 || clientId.length > 100) return fail('clientId tidak valid.');
   const n = String(nama ?? '').trim();
   if (!n || n.length > 200) return fail('Nama produk tidak valid.');
-  if (!TOKO_KODE.includes(dari) || !TOKO_KODE.includes(ke) || dari === ke) return fail('Pilih toko asal dan tujuan yang berbeda.');
+  if (!kodeTokoValid(dari) || !kodeTokoValid(ke) || dari === ke) return fail('Pilih toko asal dan tujuan yang berbeda.');
   const q = Number(qty);
   if (!Number.isFinite(q) || q <= 0) return fail('Jumlah pindah harus lebih dari 0.');
   return { ok: true, value: { clientId, nama: n, key: normKey(n), dari, ke, qty: q, alasan: String(alasan ?? '').trim().slice(0, 500) } };
@@ -907,8 +963,9 @@ export function kartuStok(mutasi) {
   const saldo = { A: 0, B: 0 };
   return (mutasi ?? []).map((m) => {
     const d = Number(m.delta);
-    if (TOKO_KODE.includes(m.toko)) saldo[m.toko] += d;
-    return { ...m, delta: d, saldoA: saldo.A, saldoB: saldo.B, saldo: saldo.A + saldo.B };
+    saldo[m.toko] = (saldo[m.toko] ?? 0) + d;
+    const total = Object.values(saldo).reduce((a, b) => a + b, 0);
+    return { ...m, delta: d, saldoA: saldo.A, saldoB: saldo.B, saldoToko: { ...saldo }, saldo: total };
   });
 }
 
@@ -925,7 +982,7 @@ export function validateKeluarPayload(body) {
   if (typeof clientId !== 'string' || clientId.length < 8 || clientId.length > 100) return fail('clientId tidak valid.');
   const n = String(nama ?? '').trim();
   if (!n || n.length > 200) return fail('Nama produk tidak valid.');
-  if (!TOKO_KODE.includes(tokoKode)) return fail('Toko harus A atau B.');
+  if (!kodeTokoValid(tokoKode)) return fail('Toko tidak valid.');
   const q = Number(qty);
   if (!Number.isFinite(q) || q <= 0) return fail('Jumlah harus lebih dari 0.');
   if (!SEBAB_KELUAR.includes(sebab)) return fail('Sebab harus rusak, hilang, atau lainnya.');
@@ -934,7 +991,7 @@ export function validateKeluarPayload(body) {
 
 // Terapkan di HP: kurangi stok toko itu.
 export function applyKeluar(db, produkId, tokoKode, qty) {
-  if (!TOKO_KODE.includes(tokoKode)) throw new Error('Toko harus A atau B.');
+  if (!TOKO_KODE.includes(tokoKode)) throw new Error('Pilih toko yang masih aktif.');
   if (!Number.isFinite(qty) || qty <= 0) throw new Error('Jumlah harus lebih dari 0.');
   const row = ensureStok(db, produkId);
   row[tokoKode] -= qty;
@@ -1098,8 +1155,8 @@ export function peringatanNota({ tanggal, toko, items }, opname, hariIni, batasH
 }
 
 // ---------- Batas stok minimum ----------
-export function buildBatasPayload({ clientId, nama, minA, minB }) {
-  return { type: 'batas', clientId, nama: String(nama).trim(), minA, minB };
+export function buildBatasPayload({ clientId, nama, minA, minB, min }) {
+  return { type: 'batas', clientId, nama: String(nama).trim(), minA, minB, min: min ?? { A: minA ?? null, B: minB ?? null } };
 }
 
 export function validateBatasPayload(body) {
@@ -1109,10 +1166,15 @@ export function validateBatasPayload(body) {
   const n = String(nama ?? '').trim();
   if (!n || n.length > 200) return fail('Nama produk tidak valid.');
   const cek = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
-  const minA = cek(body.minA);
-  const minB = cek(body.minB);
-  for (const m of [minA, minB]) if (m !== null && (!Number.isFinite(m) || m < 0)) return fail('Batas minimum harus 0 atau lebih (kosongkan untuk tanpa batas).');
-  return { ok: true, value: { clientId, nama: n, key: normKey(n), minA, minB } };
+  const min = {};
+  if (body.min && typeof body.min === 'object') {
+    for (const [k, v] of Object.entries(body.min)) if (kodeTokoValid(k)) min[k] = cek(v);
+  } else {
+    if ('minA' in body) min.A = cek(body.minA);
+    if ('minB' in body) min.B = cek(body.minB);
+  }
+  for (const m of Object.values(min)) if (m !== null && (!Number.isFinite(m) || m < 0)) return fail('Batas minimum harus 0 atau lebih (kosongkan untuk tanpa batas).');
+  return { ok: true, value: { clientId, nama: n, key: normKey(n), min, minA: min.A ?? null, minB: min.B ?? null } };
 }
 
 // Barang yang stoknya sudah mencapai atau di bawah batas minimum. Urut: paling kurang dulu.
@@ -1122,11 +1184,11 @@ export function perluKulak(db) {
     if (p.aktif === false) continue;
     const b = db.batas?.[p.id];
     if (!b) continue;
-    const s = db.stok?.[p.id] ?? { A: 0, B: 0 };
+    const s = db.stok?.[p.id] ?? {};
     for (const toko of TOKO_KODE) {
       const min = b[toko];
       if (min == null) continue;
-      if (s[toko] <= min) out.push({ produkId: p.id, nama: p.nama, toko, stok: s[toko], min, kurang: min - s[toko] });
+      if ((s[toko] ?? 0) <= min) out.push({ produkId: p.id, nama: p.nama, toko, stok: s[toko] ?? 0, min, kurang: min - (s[toko] ?? 0) });
     }
   }
   return out.sort((a, b) => b.kurang - a.kurang || a.nama.localeCompare(b.nama));
@@ -1136,21 +1198,20 @@ export function perluKulak(db) {
 // cara: 'terakhir' (harga beli terakhir) atau 'rata' (rata-rata tertimbang). Stok minus tidak dihitung sebagai aset.
 // hargaLokal(produk) dipakai bila server belum punya harga (mis. produk baru yang belum tersinkron).
 export function nilaiStok(db, cara = 'terakhir', hargaLokal = () => null) {
-  const hasil = { A: 0, B: 0, total: 0, tanpaHarga: 0, produk: [] };
+  const hasil = { A: 0, B: 0, total: 0, tanpaHarga: 0, produk: [], perToko: {} };
   for (const p of Object.values(db.produk ?? {})) {
-    const s = db.stok?.[p.id] ?? { A: 0, B: 0 };
-    const qa = Math.max(0, s.A);
-    const qb = Math.max(0, s.B);
-    if (!qa && !qb) continue;
+    const s = db.stok?.[p.id] ?? {};
+    const qty = Object.fromEntries(Object.entries(s).map(([k, v]) => [k, Math.max(0, Number(v) || 0)]));
+    const jumlah = Object.values(qty).reduce((a, b) => a + b, 0);
+    if (!jumlah) continue;
     const h = db.harga?.[p.id]?.[cara] ?? hargaLokal(p);
     if (h == null) { hasil.tanpaHarga++; continue; }
-    const na = qa * h;
-    const nb = qb * h;
-    hasil.A += na;
-    hasil.B += nb;
-    hasil.produk.push({ produkId: p.id, nama: p.nama, harga: h, nilaiA: na, nilaiB: nb, nilai: na + nb });
+    for (const [k, q] of Object.entries(qty)) hasil.perToko[k] = (hasil.perToko[k] ?? 0) + q * h;
+    hasil.produk.push({ produkId: p.id, nama: p.nama, harga: h, nilaiA: (qty.A ?? 0) * h, nilaiB: (qty.B ?? 0) * h, nilai: jumlah * h });
+    hasil.total += jumlah * h;
   }
-  hasil.total = hasil.A + hasil.B;
+  hasil.A = hasil.perToko.A ?? 0;
+  hasil.B = hasil.perToko.B ?? 0;
   hasil.produk.sort((a, b) => b.nilai - a.nilai);
   return hasil;
 }
@@ -1175,7 +1236,7 @@ export function validateBatalPayload(body) {
 export function applyBatal(db, rec) {
   for (const it of rec.items ?? []) {
     ensureStok(db, it.produkId);
-    db.stok[it.produkId][rec.tokoSimpan] -= Number(it.qty);
+    for (const [k, n] of Object.entries(bagiToko(it, rec.tokoSimpan))) db.stok[it.produkId][k] = (db.stok[it.produkId][k] ?? 0) - Number(n);
   }
   db.pembelian = db.pembelian.filter((p) => p !== rec);
 }
