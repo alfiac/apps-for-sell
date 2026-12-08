@@ -42,7 +42,7 @@ Keterangan: `[x]` tersedia · `[~]` sedang dikerjakan · `[ ]` belum.
 - [x] Batas stok minimum per produk per toko + daftar "Perlu kulak" (juga di Beranda)
 - [ ] Barang keluar / penjualan (stok berkurang karena terjual)
 - [x] Barang rusak / hilang (pengurangan dengan sebab, terpisah dari opname; dari detail produk)
-- [x] Satuan dan isi per kemasan: di detail produk atur satuan dasar + satu kemasan (1 dus = 40 bks); stok tampil juga dalam kemasan (85 bks = 2 dus + 5 bks); di tabel nota tombol **jadikan ×40** (qty × isi, harga ÷ isi, pembagian toko ikut, bisa dibatalkan), berwarna kuning bila kata kemasan tertulis di nota; jalan offline; kolom `produk.satuan/kemasan/isi` + `POST /api/operasional/satuan` (8 Des 2026, PR #?, belum di-merge)
+- [x] Satuan dan isi per kemasan: di detail produk atur satuan dasar + satu kemasan (1 dus = 40 bks); stok tampil juga dalam kemasan (85 bks = 2 dus + 5 bks); di tabel nota tombol **jadikan ×40** (qty × isi, harga ÷ isi, pembagian toko ikut, bisa dibatalkan), berwarna kuning bila kata kemasan tertulis di nota; jalan offline; kolom `produk.satuan/kemasan/isi` + `POST /api/operasional/satuan` (8 Des 2026, PR #9, belum di-merge)
 - [x] Kartu stok per produk (mutasi berurutan dengan saldo berjalan A dan B; dari detail produk, perlu online)
 - [ ] Stok per tanggal (memakai tanggal efektif di buku mutasi)
 
