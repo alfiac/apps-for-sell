@@ -55,7 +55,7 @@ public/                           icons, contoh nota (samples), manifest
 | system | `GET /api/system/health` |
 | master | `POST /api/master/login` · `GET /api/master/<tabel>` · `POST /api/master/aksi` |
 | scanner | `POST /api/scanner/foto` · `GET /api/scanner/foto/lihat` · `POST /api/scanner/foto/susulan` |
-| operasional | `GET /api/operasional/state` (berisi `utang`: semua nota tempo belum lunas) · `POST pembelian`, `pembelian/edit`, `pembelian/batal`, `pembelian/bayar`, `opname`, `pindah`, `keluar`, `batas` · `GET pembelian/revisi`, `kartu-stok` |
+| operasional | `GET /api/operasional/state` (berisi `utang`: semua nota tempo belum lunas; produk berisi `satuan`, `kemasan`, `isi`) · `POST pembelian`, `pembelian/edit`, `pembelian/batal`, `pembelian/bayar`, `opname`, `pindah`, `keluar`, `batas`, `satuan` · `GET pembelian/revisi`, `kartu-stok` |
 | laporan | `GET /api/laporan/pengeluaran?dari=&sampai=` |
 
 Path lama (`/api/state`, `/api/pembelian`, ...) tetap jalan, supaya antrean offline di HP dari versi lama terkirim setelah beralih. Antrean memakai kunci localStorage yang sama (`kulak-db-v1`, `kulak-token`, `kulak-mode`, dan seterusnya), jadi data di HP ikut pindah.
@@ -80,7 +80,9 @@ Ditambah di cabang ini (belum ada di `main`): nota dua baris lebih tahan salah b
 
 Ditambah status pembayaran nota (lunas / tempo + jatuh tempo) dan halaman Utang supplier (`/utang`): endpoint `POST /api/operasional/pembelian/bayar` (path lama `/api/pembelian-bayar`, jenis antrean `bayar`), kolom `pembelian.bayar`, `jatuh_tempo`, `lunas_pada`, dan tabel jejak `pembelian_bayar` (skema v0.14, hanya ADD COLUMN / CREATE TABLE). Antrean pembelian dari versi lama tanpa field `bayar` dianggap lunas.
 
-Fitur baru di ROADMAP yang belum: retur, biaya tambahan, barang keluar / penjualan, satuan per kemasan, dan seterusnya.
+Ditambah satuan dan isi per kemasan: endpoint `POST /api/operasional/satuan` (path lama `/api/satuan`, jenis antrean `satuan`), kolom `produk.satuan`, `kemasan`, `isi` (skema v0.15, hanya ADD COLUMN). Stok tetap dalam satuan dasar; konversi dus → satuan dasar terjadi di tabel nota sebelum disimpan, jadi payload pembelian tidak berubah.
+
+Fitur baru di ROADMAP yang belum: retur, barang keluar / penjualan, stok per tanggal, dan seterusnya.
 
 ## Cara menjalankan
 

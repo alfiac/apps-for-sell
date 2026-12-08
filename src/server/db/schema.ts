@@ -39,7 +39,13 @@ export const produk = pgTable('produk', {
   key: text('key').notNull().unique(),
   dibuatPada: dibuatPada(),
   aktif: boolean('aktif').notNull().default(true),
-});
+  // v0.15: satuan dasar stok dan satu kemasan besar (1 dus = 40 bks)
+  satuan: text('satuan'),
+  kemasan: text('kemasan'),
+  isi: qty('isi'),
+}, (t) => [
+  check('produk_isi_check', sql`${t.isi} IS NULL OR ${t.isi} > 1`),
+]);
 
 export const stok = pgTable(
   'stok',

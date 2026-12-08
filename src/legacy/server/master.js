@@ -38,7 +38,7 @@ export function checkPassword(input, secret) {
 export const TABLES = {
   produk: {
     label: 'Produk',
-    from: `SELECT p.id, p.nama, p.aktif,
+    from: `SELECT p.id, p.nama, p.aktif, p.satuan, p.kemasan, p.isi,
              COALESCE(sa.qty, 0) AS stok_a, COALESCE(sb.qty, 0) AS stok_b, sa.min_qty AS min_a, sb.min_qty AS min_b,
              (SELECT i.harga FROM pembelian_item i JOIN pembelian b ON b.id = i.pembelian_id
               WHERE i.produk_id = p.id AND b.dibatalkan_pada IS NULL ORDER BY b.tanggal DESC, i.id DESC LIMIT 1) AS harga_terakhir,

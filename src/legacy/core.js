@@ -541,6 +541,7 @@ export function fromServerState(state) {
   for (const p of state.produk ?? []) {
     const id = Number(p.id);
     db.produk[id] = { id, nama: p.nama, key: normKey(p.nama), aktif: p.aktif !== false };
+    if (p.satuan || p.kemasan) Object.assign(db.produk[id], { satuan: p.satuan ?? null, kemasan: p.kemasan ?? null, isi: p.isi == null ? null : Number(p.isi) });
     const angka = (v) => (v == null ? null : Number(v));
     const st = p.stok && typeof p.stok === 'object' ? p.stok : { A: p.stok_a ?? 0, B: p.stok_b ?? 0 };
     const mn = p.min && typeof p.min === 'object' ? p.min : { A: p.min_a, B: p.min_b };
@@ -1352,4 +1353,88 @@ export function daftarUtang(db, hariIni, segeraHari = 3) {
     telat: { jumlah: jumlah('telat').length, total: jumlah('telat').reduce((s, n) => s + n.total, 0) },
     segera: { jumlah: jumlah('segera').length, total: jumlah('segera').reduce((s, n) => s + n.total, 0) },
   };
+}
+
+// ---------- Satuan dan isi per kemasan ----------
+// Stok selalu dicatat dalam satuan dasar (mis. bks). Produk boleh punya satu kemasan besar dengan isi tetap
+// (1 dus = 40 bks). Di tabel nota, baris yang dibeli per kemasan bisa dikonversi: qty × isi, harga ÷ isi.
+
+// Nama satuan: huruf kecil, spasi dirapikan, maks 20 huruf. Kosong → null.
+export function rapikanSatuan(s) {
+  const t = String(s ?? '').toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ').trim();
+  return t ? t.slice(0, 20) : null;
+}
+
+export function buildSatuanPayload({ clientId, nama, satuan, kemasan, isi }) {
+  return { type: 'satuan', clientId, nama: String(nama).trim(), satuan: rapikanSatuan(satuan), kemasan: rapikanSatuan(kemasan), isi: isi == null || isi === '' ? null : Number(isi) };
+}
+
+export function validateSatuanPayload(body) {
+  if (!body || typeof body !== 'object') return fail('Body harus JSON.');
+  const { clientId } = body;
+  if (typeof clientId !== 'string' || clientId.length < 8 || clientId.length > 100) return fail('clientId tidak valid.');
+  const n = String(body.nama ?? '').trim();
+  if (!n || n.length > 200) return fail('Nama produk tidak valid.');
+  const satuan = rapikanSatuan(body.satuan);
+  const kemasan = rapikanSatuan(body.kemasan);
+  const isi = body.isi == null || body.isi === '' ? null : Number(body.isi);
+  if (kemasan && isi == null) return fail(`Isi per ${kemasan} wajib diisi.`);
+  if (isi != null && !kemasan) return fail('Nama kemasan wajib diisi bila isi diisi (mis. dus).');
+  if (isi != null && (!Number.isFinite(isi) || isi <= 1 || isi > 100000)) return fail('Isi per kemasan harus lebih dari 1 (mis. 1 dus = 40).');
+  if (kemasan && satuan && kemasan === satuan) return fail('Nama kemasan harus beda dengan satuan dasar.');
+  return { ok: true, value: { clientId, nama: n, key: normKey(n), satuan, kemasan, isi: isi == null ? null : Math.round(isi * 1000) / 1000 } };
+}
+
+// Di HP: simpan satuan dan kemasan ke produk.
+export function applySatuan(db, produkId, { satuan, kemasan, isi }) {
+  const p = db.produk?.[produkId];
+  if (!p) throw new Error('Produk tidak ditemukan.');
+  p.satuan = rapikanSatuan(satuan);
+  p.kemasan = kemasan ? rapikanSatuan(kemasan) : null;
+  p.isi = kemasan && isi != null ? Number(isi) : null;
+  return p;
+}
+
+const fmtQty = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000).replace('.', ','));
+const ribuan = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+
+// Stok dalam satuan dasar → teks. Contoh: 85 dengan 1 dus = 40 bks → "85 bks (2 dus + 5 bks)".
+// Tanpa kemasan: "85 bks" atau "85". Stok minus atau di bawah satu kemasan tidak dipecah.
+export function formatKemasan(qty, produk) {
+  const q = Number(qty) || 0;
+  const sat = produk?.satuan ? ` ${produk.satuan}` : '';
+  const dasar = `${q < 0 ? '-' : ''}${ribuan(fmtQty(Math.abs(q)))}${sat}`;
+  const isi = Number(produk?.isi);
+  if (!produk?.kemasan || !(isi > 1) || q < isi) return dasar;
+  const utuh = Math.floor(q / isi + 1e-9);
+  const sisa = Math.round((q - utuh * isi) * 1000) / 1000;
+  return `${dasar} (${ribuan(utuh)} ${produk.kemasan}${sisa > 0 ? ` + ${fmtQty(sisa)}${sat}` : ''})`;
+}
+
+// Teks nota menyebut kemasan produk? ("2 DUS x 95.000", "INDOMIE KRT"). Dipakai untuk menyarankan konversi.
+export function kemasanDiTeks(teks, kemasan) {
+  const k = rapikanSatuan(kemasan);
+  if (!k) return false;
+  const esc = k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^a-z])${esc}\\.?([^a-z]|$)`, 'i').test(String(teks ?? ''));
+}
+
+// Baris nota (teks input) dibeli per kemasan → satuan dasar: qty × isi, harga ÷ isi (dibulatkan ke rupiah),
+// pembagian toko ikut dikali. pas = false bila harga tidak habis dibagi (subtotal bergeser sedikit).
+// Mengembalikan null bila qty/harga belum valid.
+export function konversiKemasan(row, isi) {
+  const n = Number(isi);
+  const qty = parseAngka(row?.qty, { desimal: true });
+  const harga = parseAngka(row?.harga);
+  if (!(n > 1) || !(qty > 0) || !Number.isFinite(harga)) return null;
+  const qtyBaru = Math.round(qty * n * 1000) / 1000;
+  const hargaBaru = Math.round(harga / n);
+  const hasil = { qty: fmtQty(qtyBaru), harga: String(hargaBaru), pas: hargaBaru * n === harga, selisih: Math.round(qtyBaru * hargaBaru - qty * harga) };
+  if (row.alokasi) {
+    hasil.alokasi = Object.fromEntries(Object.entries(row.alokasi).map(([k, v]) => {
+      const a = parseAngka(v, { desimal: true });
+      return [k, Number.isFinite(a) ? fmtQty(Math.round(a * n * 1000) / 1000) : v];
+    }));
+  }
+  return hasil;
 }

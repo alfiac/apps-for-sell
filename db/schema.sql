@@ -228,3 +228,9 @@ CREATE TABLE IF NOT EXISTS pembelian_bayar (
   dibuat_pada  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS pembelian_bayar_pembelian_idx ON pembelian_bayar (pembelian_id);
+
+-- ---------- v0.15: satuan dan isi per kemasan ----------
+-- Stok tetap dicatat dalam satuan dasar. kemasan + isi: 1 <kemasan> = <isi> <satuan> (mis. 1 dus = 40 bks).
+ALTER TABLE produk ADD COLUMN IF NOT EXISTS satuan  text;
+ALTER TABLE produk ADD COLUMN IF NOT EXISTS kemasan text;
+ALTER TABLE produk ADD COLUMN IF NOT EXISTS isi     numeric(14,3) CHECK (isi IS NULL OR isi > 1);
